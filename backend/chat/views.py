@@ -1,0 +1,262 @@
+"""
+Private chats. Only the two people in a conversation can reach it; staff cannot read messages.
+
+GET  /api/chat/                   - your conversations, the latest first, 30 at a time (?page=<n>)
+POST /api/chat/start/             - opens the chat with someone (JSON: user_id)
+PATCH  /api/chat/<id>/            - pins or mutes it for you (JSON: pinned, muted)
+DELETE /api/chat/<id>/            - deletes it for you; the other person keeps their copy
+POST   /api/chat/<id>/block/      - blocks the other person; DELETE unblocks them
+GET  /api/chat/<id>/messages/     - the latest messages; ?before=<id> for older ones, ?after=<id> for newer ones
+POST /api/chat/<id>/messages/     - sends a message (JSON: text)
+POST /api/chat/<id>/read/         - marks what the other person sent as read
+POST /api/chat/<id>/typing/       - says you are typing (JSON: typing, false once you stop)
+"""
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Value
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from rest_framework import status
+from rest_framework.generics import get_object_or_404
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from authentication.models import User
+from posts.serializers import PostAuthorSerializer
+
+from .models import (
+    MAX_MESSAGE_LENGTH,
+    Block,
+    ChatPreference,
+    Conversation,
+    Message,
+    block_account,
+    has_blocked,
+    why_cannot_message,
+)
+
+CONVERSATIONS_PER_PAGE = 30
+MESSAGES_PER_PAGE = 30
+
+
+def _message(message, me):
+    return {
+        "id": message.id,
+        "text": message.text,
+        "created_at": message.created_at,
+        "from_me": message.sender_id == me.pk,
+        "read": message.read_at is not None,
+    }
+
+
+def _conversation(conversation, me):
+    other = conversation.other_than(me)
+    reason = why_cannot_message(me, other)
+    return {
+        "id": conversation.id,
+        "other": PostAuthorSerializer(other).data,
+        "can_send": reason is None,
+        "blocked_reason": reason,
+        "blocked_by_me": has_blocked(me, other),
+        "other_typing": conversation.is_typing(other),
+    }
+
+
+def _visible_messages(conversation, me):
+    """What this person can still see: a chat they deleted starts again after the last message then."""
+    preference = ChatPreference.objects.filter(conversation=conversation, user=me).first()
+    return conversation.messages.filter(id__gt=preference.cleared_up_to if preference else 0)
+
+
+def _my_conversation(request, pk):
+    queryset = Conversation.of(request.user).select_related("user_low", "user_high")
+    return get_object_or_404(queryset, pk=pk)
+
+
+class ConversationsView(APIView):
+    def get(self, request):
+        me = request.user
+        latest = Message.objects.filter(conversation=OuterRef("pk")).order_by("-id")
+        mine = ChatPreference.objects.filter(conversation=OuterRef("pk"), user=me)
+        # You cannot block yourself, so a block by you on either person in the chat is on the other one
+        my_block = Block.objects.filter(blocker=me).filter(
+            Q(blocked=OuterRef("user_low")) | Q(blocked=OuterRef("user_high"))
+        )
+        conversations = (
+            Conversation.of(me)
+            .filter(last_message_at__isnull=False)
+            .select_related("user_low", "user_high")
+            .annotate(
+                cleared_up_to=Coalesce(Subquery(mine.values("cleared_up_to")[:1]), Value(0)),
+                last_id=Subquery(latest.values("id")[:1]),
+            )
+            # A deleted chat stays away until someone writes in it again
+            .filter(last_id__gt=F("cleared_up_to"))
+            .annotate(
+                unread=Count(
+                    "messages",
+                    filter=Q(messages__read_at__isnull=True)
+                    & ~Q(messages__sender=me)
+                    & Q(messages__id__gt=F("cleared_up_to")),
+                ),
+                last_text=Subquery(latest.values("text")[:1]),
+                last_sender=Subquery(latest.values("sender_id")[:1]),
+                pinned_at=Subquery(mine.values("pinned_at")[:1]),
+                muted=Coalesce(Subquery(mine.values("muted")[:1]), Value(False)),
+                blocked_by_me=Exists(my_block),
+            )
+            .order_by(F("pinned_at").desc(nulls_last=True), "-last_message_at", "-id")
+        )
+        page = Paginator(conversations, CONVERSATIONS_PER_PAGE).get_page(request.query_params.get("page"))
+        return Response(
+            {
+                "results": [
+                    {
+                        "id": conversation.id,
+                        "other": PostAuthorSerializer(conversation.other_than(me)).data,
+                        "last_text": conversation.last_text,
+                        "last_from_me": conversation.last_sender == me.pk,
+                        "last_message_at": conversation.last_message_at,
+                        "unread": conversation.unread,
+                        "pinned": conversation.pinned_at is not None,
+                        "muted": conversation.muted,
+                        "blocked_by_me": conversation.blocked_by_me,
+                    }
+                    for conversation in page
+                ],
+                "page": page.number,
+                "pages": page.paginator.num_pages,
+            }
+        )
+
+
+class StartView(APIView):
+    def post(self, request):
+        try:
+            user_id = int(request.data.get("user_id"))
+        except (TypeError, ValueError):
+            return Response({"user_id": ["Choose someone to message."]}, status=status.HTTP_400_BAD_REQUEST)
+        if user_id == request.user.pk:
+            return Response({"user_id": ["You cannot message yourself."]}, status=status.HTTP_400_BAD_REQUEST)
+
+        other = get_object_or_404(User, pk=user_id, is_active=True)
+        reason = why_cannot_message(request.user, other)
+        # Someone you blocked can still be opened: that chat is where you unblock them
+        if reason and not has_blocked(request.user, other):
+            return Response({"detail": reason}, status=status.HTTP_403_FORBIDDEN)
+        return Response(_conversation(Conversation.between(request.user, other), request.user))
+
+
+class MessagesView(APIView):
+    def get(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        messages = _visible_messages(conversation, request.user)
+
+        after = request.query_params.get("after")
+        before = request.query_params.get("before")
+        if after and after.isdigit():
+            # New messages since the last look, oldest first; there is never a "more" to load here
+            found = list(messages.filter(id__gt=int(after)).order_by("id")[:MESSAGES_PER_PAGE * 3])
+            has_more = False
+        else:
+            if before and before.isdigit():
+                messages = messages.filter(id__lt=int(before))
+            # One extra tells whether there are older messages, without counting them all
+            newest_first = list(messages.order_by("-id")[: MESSAGES_PER_PAGE + 1])
+            has_more = len(newest_first) > MESSAGES_PER_PAGE
+            found = list(reversed(newest_first[:MESSAGES_PER_PAGE]))
+
+        return Response(
+            {
+                "conversation": _conversation(conversation, request.user),
+                "results": [_message(message, request.user) for message in found],
+                "has_more": has_more,
+            }
+        )
+
+    def post(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        text = str(request.data.get("text", "")).strip()
+        if not text:
+            return Response({"text": ["Write a message first."]}, status=status.HTTP_400_BAD_REQUEST)
+        if len(text) > MAX_MESSAGE_LENGTH:
+            return Response(
+                {"text": [f"A message can be up to {MAX_MESSAGE_LENGTH} characters."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        reason = why_cannot_message(request.user, conversation.other_than(request.user))
+        if reason:
+            return Response({"detail": reason}, status=status.HTTP_403_FORBIDDEN)
+
+        with transaction.atomic():
+            message = Message.objects.create(conversation=conversation, sender=request.user, text=text)
+            conversation.last_message_at = message.created_at
+            conversation.save(update_fields=["last_message_at"])
+            conversation.set_typing(request.user, False)
+        return Response(_message(message, request.user), status=status.HTTP_201_CREATED)
+
+
+class ConversationView(APIView):
+    def patch(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        changes = {}
+        for field in ("pinned", "muted"):
+            if field in request.data:
+                if not isinstance(request.data[field], bool):
+                    return Response({field: ["Must be true or false."]}, status=status.HTTP_400_BAD_REQUEST)
+                changes[field] = request.data[field]
+
+        preference, _ = ChatPreference.objects.get_or_create(conversation=conversation, user=request.user)
+        if "pinned" in changes:
+            preference.pinned_at = timezone.now() if changes["pinned"] else None
+        if "muted" in changes:
+            preference.muted = changes["muted"]
+        preference.save(update_fields=["pinned_at", "muted"])
+        return Response({"pinned": preference.pinned_at is not None, "muted": preference.muted})
+
+    def delete(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        newest = conversation.messages.order_by("-id").values_list("id", flat=True).first() or 0
+        # The chat starts fresh if it comes back, so its old pin and mute do not come with it
+        ChatPreference.objects.update_or_create(
+            conversation=conversation,
+            user=request.user,
+            defaults={"cleared_up_to": newest, "pinned_at": None, "muted": False},
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class BlockView(APIView):
+    def post(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        block_account(request.user, conversation.other_than(request.user))
+        return Response(_conversation(conversation, request.user))
+
+    def delete(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        Block.objects.filter(blocker=request.user, blocked=conversation.other_than(request.user)).delete()
+        return Response(_conversation(conversation, request.user))
+
+
+class ReadView(APIView):
+    def post(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        (
+            conversation.messages.filter(read_at__isnull=True)
+            .exclude(sender=request.user)
+            .update(read_at=timezone.now())
+        )
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class TypingView(APIView):
+    def post(self, request, pk):
+        conversation = _my_conversation(request, pk)
+        typing = request.data.get("typing", True) is not False
+        if typing:
+            reason = why_cannot_message(request.user, conversation.other_than(request.user))
+            if reason:
+                return Response({"detail": reason}, status=status.HTTP_403_FORBIDDEN)
+        conversation.set_typing(request.user, typing)
+        return Response(status=status.HTTP_204_NO_CONTENT)

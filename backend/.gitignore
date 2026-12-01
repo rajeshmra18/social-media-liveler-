@@ -1,0 +1,11 @@
+# Secrets and settings of each machine
+.env
+.env.production
+
+# Developer data and uploads
+db.sqlite3
+media/
+staticfiles/
+
+__pycache__/
+*.pyc

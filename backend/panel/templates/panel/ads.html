@@ -1,0 +1,95 @@
+{% extends "panel/base.html" %}
+{% load humanize %}
+{% block title %}Ads{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>Ads</h1>
+    <p class="sub">Watch each ad, set its campaign, then move it on one step at a time.</p>
+  </div>
+  <nav class="tabs" aria-label="Status">
+    {% for value, label, count in filters %}
+      <a href="?status={{ value }}" {% if value == status %}aria-current="true"{% endif %}>{{ label }} <b>{{ count|intcomma }}</b></a>
+    {% endfor %}
+  </nav>
+</div>
+<div class="stack">
+  {% for row in page %}
+    <article class="card ad">
+      <a class="ad-thumb" href="{{ row.ad.media.url }}" target="_blank" rel="noopener" aria-label="Watch {{ row.ad.title }} in a new tab">
+        {% if row.ad.poster %}<img src="{{ row.ad.poster.url }}" alt="" loading="lazy">{% elif row.ad.thumbnail %}<img src="{{ row.ad.thumbnail.url }}" alt="" loading="lazy">{% endif %}
+        <span><b>{% include "panel/_icon.html" with name="play" %}</b></span>
+      </a>
+      <div class="ad-body">
+        <div>
+          <div class="ad-top">
+            <h2 class="ad-title">{{ row.ad.title }}</h2>
+            <span class="badge {% if row.ad.status == 'rejected' %}bad{% elif row.ad.status == 'pending' %}wait{% elif row.ad.status == 'completed' %}plain{% else %}good{% endif %}">{{ row.ad.get_status_display }}</span>
+          </div>
+          <div class="ad-from">
+            {% include "panel/_person.html" with person=row.ad.owner %}
+            <span>Sent {{ row.ad.created_at|date:"j M Y" }}</span>
+          </div>
+        </div>
+
+        <div class="ad-parts">
+          <div class="ad-part">
+            <p class="part-title">Results</p>
+            <div class="views">{{ row.ad.counted|intcomma }}{% if row.ad.target_views %} of {{ row.ad.target_views|intcomma }} view{{ row.ad.target_views|pluralize }}{% else %} view{{ row.ad.counted|pluralize }}{% endif %}</div>
+            {% if row.ad.target_views %}<div class="progress" role="img" aria-label="{{ row.percent }}% of target views"><i style="width:{{ row.percent }}%"></i></div>{% endif %}
+            <div class="facts-line">
+              <span>{{ row.ad.people|intcomma }} {{ row.ad.people|pluralize:"person,people" }}</span>
+              <span>${{ row.paid }} paid</span>
+              <span>{{ row.ad.plays|intcomma }} play{{ row.ad.plays|pluralize }} started</span>
+            </div>
+            <div class="facts-line"><span>{{ row.end_note }}</span></div>
+          </div>
+
+          {% if row.ad.status != 'rejected' %}
+            <form class="ad-part" method="post" action="{% url 'panel:ad_campaign' row.ad.pk %}">
+              {% csrf_token %}
+              <input type="hidden" name="from" value="{{ status }}">
+              <p class="part-title">Campaign</p>
+              <div class="fields">
+                <div class="field">
+                  <label for="target-{{ row.ad.pk }}">Target views</label>
+                  <input id="target-{{ row.ad.pk }}" type="number" name="target_views" min="1" value="{{ row.ad.target_views|default_if_none:'' }}" placeholder="No limit">
+                </div>
+                <div class="field">
+                  <label for="days-{{ row.ad.pk }}">Days to run</label>
+                  <input id="days-{{ row.ad.pk }}" type="number" name="run_days" min="1" value="{{ row.ad.run_days|default_if_none:'' }}" placeholder="No limit">
+                </div>
+                <button class="button quiet" type="submit">Save</button>
+              </div>
+              <p class="hint">It finishes by itself at the target or when its days run out.</p>
+            </form>
+          {% endif %}
+        </div>
+
+        {% if row.actions %}
+          <div class="ad-actions">
+            {% for value, label in row.actions %}
+              <form method="post" action="{% url 'panel:ad_status' row.ad.pk %}" {% if value == 'completed' %}onsubmit="return confirm('End this campaign? It leaves Clips at once.')"{% elif value == 'rejected' %}onsubmit="return confirm('Reject this ad?')"{% endif %}>
+                {% csrf_token %}
+                <input type="hidden" name="status" value="{{ value }}">
+                <input type="hidden" name="from" value="{{ status }}">
+                <button class="button {% if value == 'rejected' or value == 'approved' and row.ad.status == 'live' or value == 'completed' %}quiet{% endif %}" type="submit">{{ label }}</button>
+              </form>
+            {% endfor %}
+          </div>
+        {% endif %}
+      </div>
+    </article>
+  {% empty %}
+    <section class="card"><div class="empty">{% include "panel/_icon.html" with name="film" %}No ads here.</div></section>
+  {% endfor %}
+
+  {% if page.paginator.num_pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if page.has_previous %}<a class="button quiet" href="?status={{ status }}&amp;page={{ page.previous_page_number }}">Previous</a>{% else %}<span></span>{% endif %}
+      <span class="muted small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="button quiet" href="?status={{ status }}&amp;page={{ page.next_page_number }}">Next</a>{% else %}<span></span>{% endif %}
+    </nav>
+  {% endif %}
+</div>
+{% endblock %}

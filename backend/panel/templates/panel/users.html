@@ -1,0 +1,59 @@
+{% extends "panel/base.html" %}
+{% load humanize %}
+{% block title %}Users{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>Users</h1>
+    <p class="sub">{{ page.paginator.count|intcomma }} found. Open one to see their details or suspend them.</p>
+  </div>
+</div>
+<div class="stack">
+  <form class="filters" method="get" role="search">
+    <div class="search">
+      {% include "panel/_icon.html" with name="search" %}
+      <input type="search" name="q" value="{{ query }}" placeholder="Search by name, email or phone" aria-label="Search users">
+    </div>
+    <select name="status" aria-label="Status" onchange="this.form.submit()">
+      <option value="all" {% if status == 'all' %}selected{% endif %}>All accounts</option>
+      <option value="active" {% if status == 'active' %}selected{% endif %}>Active</option>
+      <option value="suspended" {% if status == 'suspended' %}selected{% endif %}>Suspended</option>
+      <option value="staff" {% if status == 'staff' %}selected{% endif %}>Admins and staff</option>
+    </select>
+    <button class="button" type="submit">Search</button>
+    {% if query or status != 'all' %}<a class="button quiet" href="{% url 'panel:users' %}">Clear</a>{% endif %}
+  </form>
+
+  <section class="card">
+    <div class="table-wrap">
+      <table class="rows">
+        <thead>
+          <tr><th>Name</th><th>Phone</th><th class="num">Posts</th><th class="num">Followers</th><th>Joined</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          {% for account in page %}
+            <tr>
+              <td class="first">{% include "panel/_person.html" with person=account sub=account.email %}</td>
+              <td data-label="Phone">{{ account.phone_number|default:"–" }}</td>
+              <td class="num" data-label="Posts">{{ account.post_total|intcomma }}</td>
+              <td class="num" data-label="Followers">{{ account.follower_total|intcomma }}</td>
+              <td data-label="Joined">{{ account.date_joined|date:"j M Y" }}</td>
+              <td data-label="Status"><span>{% include "panel/_status.html" with person=account %}</span></td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="empty">{% include "panel/_icon.html" with name="search" %}No accounts match that search.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if page.paginator.num_pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if page.has_previous %}<a class="button quiet" href="?q={{ query|urlencode }}&amp;status={{ status }}&amp;page={{ page.previous_page_number }}">Previous</a>{% else %}<span></span>{% endif %}
+      <span class="muted small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="button quiet" href="?q={{ query|urlencode }}&amp;status={{ status }}&amp;page={{ page.next_page_number }}">Next</a>{% else %}<span></span>{% endif %}
+    </nav>
+  {% endif %}
+</div>
+{% endblock %}

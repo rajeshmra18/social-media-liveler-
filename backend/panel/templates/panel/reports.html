@@ -1,0 +1,97 @@
+{% extends "panel/base.html" %}
+{% load humanize %}
+{% block title %}Reports{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>Reports</h1>
+    <p class="sub">What people did on Liveler in this period. Days are in UTC.</p>
+  </div>
+  <nav class="tabs" aria-label="Period">
+    {% for range in ranges %}
+      <a href="?days={{ range }}" {% if range == days %}aria-current="true"{% endif %}>{{ range }} days</a>
+    {% endfor %}
+  </nav>
+</div>
+<div class="stack">
+  <div class="tiles">
+    <div class="card tile"><div class="label">Active accounts</div><div class="value">{{ report.active_accounts|intcomma }}</div><div class="note">Posted, liked, commented or watched</div></div>
+    <div class="card tile"><div class="label">New accounts</div><div class="value">{{ report.totals.accounts|intcomma }}</div></div>
+    <div class="card tile"><div class="label">New posts</div><div class="value">{{ report.totals.posts|intcomma }}</div></div>
+    <div class="card tile"><div class="label">Likes</div><div class="value">{{ report.totals.likes|intcomma }}</div></div>
+    <div class="card tile"><div class="label">Comments</div><div class="value">{{ report.totals.comments|intcomma }}</div></div>
+    <div class="card tile"><div class="label">Post views</div><div class="value">{{ report.totals.views|intcomma }}</div></div>
+    <div class="card tile"><div class="label">Engagement</div><div class="value">{% if report.per_hundred_views is None %}–{% else %}{{ report.per_hundred_views }}{% endif %}</div><div class="note">Likes and comments per 100 views</div></div>
+  </div>
+
+  {% include "panel/_charts.html" %}
+
+  <section class="card">
+    <h2>Most engaged posts</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Author</th><th>Caption</th><th>Type</th><th class="num">Likes</th><th class="num">Comments</th><th class="num">Views</th><th>Posted</th></tr></thead>
+        <tbody>
+          {% for post in report.top_posts %}
+            <tr>
+              <td>{% include "panel/_person.html" with person=post.author %}</td>
+              <td class="wrap">{{ post.caption|default:"–"|truncatechars:80 }}</td>
+              <td>{{ post.get_media_type_display }}</td>
+              <td class="num">{{ post.like_count|intcomma }}</td>
+              <td class="num">{{ post.comment_count|intcomma }}</td>
+              <td class="num">{{ post.view_count|intcomma }}</td>
+              <td>{{ post.created_at|date:"j M Y" }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7"><div class="empty">{% include "panel/_icon.html" with name="image" %}No likes or comments on posts from this period.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Most engaged accounts</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Account</th><th class="num">Posts</th><th class="num">Likes received</th><th class="num">Comments received</th></tr></thead>
+        <tbody>
+          {% for account in report.top_accounts %}
+            <tr>
+              <td>{% include "panel/_person.html" with person=account %}</td>
+              <td class="num">{{ account.post_total|intcomma }}</td>
+              <td class="num">{{ account.like_total|intcomma }}</td>
+              <td class="num">{{ account.comment_total|intcomma }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4"><div class="empty">{% include "panel/_icon.html" with name="users" %}No likes or comments on posts from this period.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Day by day</h2>
+    <p class="chart-total">Newest first, in UTC. Deleted posts and accounts take their counts with them.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Day</th><th class="num">New accounts</th><th class="num">Posts</th><th class="num">Likes</th><th class="num">Comments</th><th class="num">Post views</th><th class="num">New follows</th></tr></thead>
+        <tbody>
+          {% for row in report.rows %}
+            <tr>
+              <td>{{ row.day|date:"j M Y" }}</td>
+              <td class="num">{{ row.accounts|intcomma }}</td>
+              <td class="num">{{ row.posts|intcomma }}</td>
+              <td class="num">{{ row.likes|intcomma }}</td>
+              <td class="num">{{ row.comments|intcomma }}</td>
+              <td class="num">{{ row.views|intcomma }}</td>
+              <td class="num">{{ row.follows|intcomma }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

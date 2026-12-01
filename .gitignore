@@ -1,0 +1,100 @@
+# Common .gitignore for the whole project:
+#   backend/  Django REST Framework API
+#   myapp/    React Native (Expo) app
+#   env/      Python virtual environment
+
+# ---------- Python / Django (backend) ----------
+env/
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Django migrations are COMMITTED: the server runs "migrate" with these exact files.
+# Only the compiled copies are ignored (__pycache__ above).
+
+# local database, backups and uploads
+db.sqlite3
+*.sqlite3
+*.sqlite3-journal
+*.dump
+*.bak
+backend/**/media/
+backend/**/staticfiles/
+backend/**/static_root/
+
+# background tasks (Celery)
+celerybeat-schedule
+celerybeat.pid
+
+# secrets and local settings
+.env
+.env.*
+!.env.example
+local_settings.py
+secrets.json
+credentials.json
+serviceAccountKey.json
+*-firebase-adminsdk-*.json
+google-services.json
+GoogleService-Info.plist
+*.keystore
+
+# logs
+*.log
+logs/
+
+# ---------- React Native / Expo (myapp) ----------
+node_modules/
+
+# Expo
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+
+# generated native folders
+/myapp/ios/
+/myapp/android/
+
+# Native
+.kotlin/
+*.orig.*
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+
+# Metro
+.metro-health-check*
+
+# debug
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+
+# typescript and lint caches
+*.tsbuildinfo
+.eslintcache
+
+# tests and build output
+coverage/
+*.tgz
+
+# Claude Code local settings
+**/.claude/settings.local.json
+
+# ---------- Packages and archives ----------
+*.zip
+
+# ---------- Editors and OS ----------
+.idea/
+.DS_Store
+Thumbs.db
+*.pem

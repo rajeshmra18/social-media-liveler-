@@ -1,0 +1,58 @@
+{
+  "expo": {
+    "name": "Liveler",
+    "slug": "Liveler",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/images/app-icon-all.png",
+    "assetBundlePatterns": [
+      "**/*"
+    ],
+    "android": {
+      "package": "com.liveler",
+      "icon": "./assets/images/android-liveler-legacy.png",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/images/android-liveler-foreground.png",
+        "backgroundImage": "./assets/images/android-liveler-background.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "ios": {
+      "icon": "./assets/images/app-icon-ios.png",
+      "supportsTablet": true,
+      "bundleIdentifier": "com.liveler",
+      "infoPlist": {}
+    },
+    "web": {
+      "favicon": "./assets/design/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#9E0813",
+          "image": "./assets/images/splash-logo-all.png",
+          "resizeMode": "contain"
+        }
+      ],
+      "expo-localization",
+      "expo-video",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Liveler to pick photos and videos for your posts."
+        }
+      ],
+      "@react-native-community/datetimepicker"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "6fe33131-8cdc-4287-be06-0fa6582dadf7"
+      }
+    },
+    "owner": "midhuns-team"
+  }
+}

@@ -1,0 +1,61 @@
+{% extends "panel/base.html" %}
+{% load humanize panel_nav %}
+{% block title %}Dashboard{% endblock %}
+{% block content %}
+{% nav_counts as waiting %}
+<div class="head">
+  <div>
+    <h1>Dashboard</h1>
+    <p class="sub">How Liveler is doing, and what is waiting for you. Times and days are in UTC.</p>
+  </div>
+</div>
+<div class="stack">
+  <div class="todos">
+    <a class="card todo {% if waiting.ads %}waiting{% endif %}" href="{% url 'panel:ads' %}?status=pending">
+      <span class="todo-count">{{ waiting.ads|intcomma }}</span>
+      <span class="todo-text"><strong>Ads to review</strong><span>{% if waiting.ads %}Watch them, then approve or reject{% else %}Nothing waiting{% endif %}</span></span>
+      {% include "panel/_icon.html" with name="right" %}
+    </a>
+    <a class="card todo {% if waiting.withdrawals %}waiting{% endif %}" href="{% url 'panel:withdrawals' %}?status=pending">
+      <span class="todo-count">{{ waiting.withdrawals|intcomma }}</span>
+      <span class="todo-text"><strong>Withdrawals to pay</strong><span>{% if waiting.withdrawals %}Pay them, then mark as paid{% else %}Nothing waiting{% endif %}</span></span>
+      {% include "panel/_icon.html" with name="right" %}
+    </a>
+  </div>
+
+  <div class="tiles">
+    {% for tile in tiles %}
+      {% if tile.href %}<a class="card tile" href="{{ tile.href }}">{% else %}<div class="card tile">{% endif %}
+        <div class="tile-top">
+          <span class="tile-icon">{% include "panel/_icon.html" with name=tile.icon %}</span>
+          <div class="label">{{ tile.label }}</div>
+        </div>
+        <div class="value">{{ tile.value|intcomma }}</div>
+        <div class="note">{{ tile.note }}</div>
+      {% if tile.href %}</a>{% else %}</div>{% endif %}
+    {% endfor %}
+  </div>
+
+  {% include "panel/_charts.html" %}
+
+  <section class="card">
+    <h2>Newest accounts</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Name</th><th>Joined</th><th>Status</th></tr></thead>
+        <tbody>
+          {% for account in newest %}
+            <tr>
+              <td>{% include "panel/_person.html" with person=account sub=account.email %}</td>
+              <td>{{ account.date_joined|date:"j M Y" }}</td>
+              <td>{% include "panel/_status.html" with person=account %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="3"><div class="empty">{% include "panel/_icon.html" with name="users" %}No accounts yet.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+{% endblock %}

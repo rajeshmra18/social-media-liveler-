@@ -1,0 +1,38 @@
+{% load humanize l10n %}
+<div class="charts">
+  {% for chart in charts %}
+    <section class="card">
+      <h2>{{ chart.title }}</h2>
+      <p class="chart-total">{{ chart.total|intcomma }} in this period, per day</p>
+      <div class="plot" role="img" aria-label="{{ chart.title }} per day from {{ chart.first }} to {{ chart.last }}, {{ chart.total }} in total. Every value is in the table on the Reports page.">
+        <div class="ticks" aria-hidden="true"><span>{{ chart.top|intcomma }}</span><span>0</span></div>
+        <div class="bars">
+          {% for bar in chart.bars %}
+            <div class="col" data-label="{{ bar.label }}" data-value="{{ bar.value|intcomma }}"><div class="bar{% if bar.value %} some{% endif %}" style="height:{{ bar.height|unlocalize }}%"></div></div>
+          {% endfor %}
+        </div>
+      </div>
+      <div class="dates" aria-hidden="true"><span>{{ chart.first }}</span><span>{{ chart.last }}</span></div>
+    </section>
+  {% endfor %}
+</div>
+<div id="chart-tip" hidden></div>
+<script>
+  // One tooltip for all the bars: the value first, then the day
+  (function () {
+    var tip = document.getElementById("chart-tip");
+    document.addEventListener("pointermove", function (event) {
+      var col = event.target.closest ? event.target.closest(".col") : null;
+      if (!col) { tip.hidden = true; return; }
+      tip.textContent = "";
+      var value = document.createElement("strong");
+      value.textContent = col.dataset.value;
+      tip.appendChild(value);
+      tip.appendChild(document.createTextNode(col.dataset.label));
+      tip.hidden = false;
+      var left = Math.min(event.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
+      tip.style.left = Math.max(8, left) + "px";
+      tip.style.top = Math.max(8, event.clientY - tip.offsetHeight - 10) + "px";
+    });
+  })();
+</script>

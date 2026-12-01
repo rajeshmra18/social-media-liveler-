@@ -1,0 +1,45 @@
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
+index 54c0ad0..6572e0e 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/playbackService/ExpoVideoPlaybackService.kt
+@@ -86,7 +86,7 @@ class ExpoVideoPlaybackService : MediaSessionService() {
+         .build()
+ 
+       // Replace the basic media session with a session connected to our playback service.
+-      videoPlayer.mediaSession.release()
++      videoPlayer.mediaSession?.release()
+       videoPlayer.mediaSession = mediaSession
+ 
+       mediaSessions[player] = mediaSession
+diff --git a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
+index 7ccce96..2f157ca 100644
+--- a/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
++++ b/node_modules/expo-video/android/src/main/java/expo/modules/video/player/VideoPlayer.kt
+@@ -48,7 +48,6 @@ import expo.modules.video.records.VideoSource
+ import expo.modules.video.records.VideoSize
+ import expo.modules.video.records.VideoTrack
+ import expo.modules.video.utils.MutableWeakReference
+-import expo.modules.video.utils.buildBasicMediaSession
+ import kotlinx.coroutines.DelicateCoroutinesApi
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.GlobalScope
+@@ -94,7 +93,9 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+ 
+   internal val firstFrameEventGenerator: FirstFrameEventGenerator
+   val serviceConnection = PlaybackServiceConnection(WeakReference(this), appContext)
+-  var mediaSession: MediaSession = buildBasicMediaSession(context, player)
++  // Liveler: no basic session, so the phone shows no player in the notification bar. The playback
++  // service still makes its own session if a now playing notification is ever turned on.
++  var mediaSession: MediaSession? = null
+   val intervalUpdateClock = IntervalUpdateClock(this)
+ 
+   var playing by IgnoreSameSet(false) { new, old ->
+@@ -406,7 +407,7 @@ class VideoPlayer(val context: Context, appContext: AppContext, source: VideoSou
+       appContext?.reactContext?.unbindService(serviceConnection)
+     }
+     serviceConnection.playbackServiceBinder?.service?.unregisterPlayer(player)
+-    mediaSession.release()
++    mediaSession?.release()
+ 
+     VideoManager.unregisterVideoPlayer(this@VideoPlayer)
+ 

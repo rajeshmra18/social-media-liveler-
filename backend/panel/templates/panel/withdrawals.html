@@ -1,0 +1,64 @@
+{% extends "panel/base.html" %}
+{% load humanize %}
+{% block title %}Withdrawals{% endblock %}
+{% block content %}
+<div class="head">
+  <div>
+    <h1>Withdrawals</h1>
+    <p class="sub">The app sends no money. Pay using the details shown, then mark it as paid.</p>
+  </div>
+  <nav class="tabs" aria-label="Status">
+    {% for value, label, count in filters %}
+      <a href="?status={{ value }}" {% if value == status %}aria-current="true"{% endif %}>{{ label }} <b>{{ count|intcomma }}</b></a>
+    {% endfor %}
+  </nav>
+</div>
+<div class="stack">
+  <section class="card">
+    <div class="table-wrap">
+      <table class="rows">
+        <thead><tr><th>From</th><th class="num">Amount</th><th>Pay to</th><th>Asked</th><th>Status</th><th>Actions</th></tr></thead>
+        <tbody>
+          {% for withdrawal in page %}
+            <tr>
+              <td class="first">{% include "panel/_person.html" with person=withdrawal.user %}</td>
+              <td class="num strong" data-label="Amount">${{ withdrawal.amount_usd|floatformat:2 }}</td>
+              <td class="wrap" data-label="Pay to">{{ withdrawal.payout_details }}</td>
+              <td data-label="Asked">{{ withdrawal.created_at|date:"j M Y" }}</td>
+              <td data-label="Status"><span class="badge {% if withdrawal.status == 'rejected' %}bad{% elif withdrawal.status == 'pending' %}wait{% else %}good{% endif %}">{{ withdrawal.get_status_display }}</span></td>
+              <td>
+                {% if withdrawal.status == 'pending' %}
+                  <div class="filters">
+                    <form method="post" action="{% url 'panel:withdrawal_status' withdrawal.pk %}" onsubmit="return confirm('Mark this as paid? Only do this after you have sent the money.')">
+                      {% csrf_token %}
+                      <input type="hidden" name="status" value="paid">
+                      <button class="button" type="submit">Mark paid</button>
+                    </form>
+                    <form method="post" action="{% url 'panel:withdrawal_status' withdrawal.pk %}" onsubmit="return confirm('Reject this? The money goes back to their balance.')">
+                      {% csrf_token %}
+                      <input type="hidden" name="status" value="rejected">
+                      <button class="button quiet" type="submit">Reject</button>
+                    </form>
+                  </div>
+                {% else %}
+                  <span class="muted small">Done</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6"><div class="empty">{% include "panel/_icon.html" with name="wallet" %}No withdrawals here.</div></td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  {% if page.paginator.num_pages > 1 %}
+    <nav class="pager" aria-label="Pages">
+      {% if page.has_previous %}<a class="button quiet" href="?status={{ status }}&amp;page={{ page.previous_page_number }}">Previous</a>{% else %}<span></span>{% endif %}
+      <span class="muted small">Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a class="button quiet" href="?status={{ status }}&amp;page={{ page.next_page_number }}">Next</a>{% else %}<span></span>{% endif %}
+    </nav>
+  {% endif %}
+</div>
+{% endblock %}

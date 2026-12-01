@@ -1,0 +1,65 @@
+{% extends "panel/base.html" %}
+{% load humanize %}
+{% block title %}{{ account.get_full_name|default:account.email }}{% endblock %}
+{% block content %}
+<div class="head"><a class="back" href="{% url 'panel:users' %}">{% include "panel/_icon.html" with name="left" %}All users</a></div>
+<div class="stack">
+  <section class="card">
+    <div class="profile">
+      {% if account.profile_photo %}<img class="avatar big" src="{{ account.profile_photo.url }}" alt="">{% else %}<span class="avatar big" aria-hidden="true">{{ account.get_full_name|default:account.email|first|upper }}</span>{% endif %}
+      <div class="profile-text">
+        <h1>{{ account.get_full_name|default:account.email }}</h1>
+        <div class="muted small">{{ account.email }}</div>
+        <div class="profile-badges">{% include "panel/_status.html" with person=account %}{% if account.is_private %} <span class="badge plain">Private</span>{% endif %}</div>
+      </div>
+      {% if blocked_reason %}
+        <span class="muted small">{{ blocked_reason }}</span>
+      {% elif account.is_active %}
+        <form method="post" action="{% url 'panel:set_suspended' account.pk %}" onsubmit="return confirm('Suspend this account? They will be signed out and cannot sign in until restored.')">
+          {% csrf_token %}<input type="hidden" name="action" value="suspend"><button class="button" type="submit">Suspend account</button>
+        </form>
+      {% else %}
+        <form method="post" action="{% url 'panel:set_suspended' account.pk %}">
+          {% csrf_token %}<input type="hidden" name="action" value="restore"><button class="button quiet" type="submit">Restore account</button>
+        </form>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="tiles">
+    {% for label, value in counts %}
+      <div class="card tile"><div class="label">{{ label }}</div><div class="value">{{ value|intcomma }}</div></div>
+    {% endfor %}
+  </div>
+
+  <div class="two">
+    <section class="card">
+      <h2>Details</h2>
+      <dl class="facts">
+        <dt>Email</dt><dd>{{ account.email }}</dd>
+        <dt>Phone</dt><dd>{{ account.phone_number|default:"–" }}</dd>
+        <dt>Joined</dt><dd>{{ account.date_joined|date:"j M Y, H:i" }} UTC</dd>
+        {% if account.is_staff %}<dt>Last panel sign-in</dt><dd>{% if account.last_login %}{{ account.last_login|date:"j M Y, H:i" }} UTC{% else %}–{% endif %}</dd>{% endif %}
+        <dt>Bio</dt><dd>{{ account.bio|default:"–" }}</dd>
+      </dl>
+    </section>
+
+    <section class="card">
+      <h2>Latest posts</h2>
+      {% if posts %}
+        <div class="gallery">
+          {% for post in posts %}
+            <a href="{{ post.media.url }}" target="_blank" rel="noopener" title="{{ post.caption|default:'No caption' }}">
+              {% if post.thumbnail %}<img src="{{ post.thumbnail.url }}" alt="{{ post.media_type }} post" loading="lazy">
+              {% elif post.media_type == 'image' %}<img src="{{ post.media.url }}" alt="Photo post" loading="lazy">
+              {% else %}<span class="blank" role="img" aria-label="Video post"></span>{% endif %}
+            </a>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="empty">{% include "panel/_icon.html" with name="image" %}No posts yet.</div>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
