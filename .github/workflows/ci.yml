@@ -63,7 +63,8 @@ jobs:
 
   deploy:
     name: Deploy backend
-    needs: [backend, app]
+    # Waits only for the backend tests: the app checks run alongside and do not change the server
+    needs: [backend]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
