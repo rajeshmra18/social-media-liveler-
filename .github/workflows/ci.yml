@@ -1,0 +1,99 @@
+# Checks every change, and puts the backend on the server once a change to "main" passes the checks.
+# Pull requests into main are only checked; nothing is deployed from them.
+name: CI and deploy
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    name: Backend tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      # Throwaway values for the test run only. The server keeps its own in backend/.env.
+      DJANGO_DEBUG: "True"
+      DJANGO_SECRET_KEY: ci-only-not-a-secret
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12" # the version on the server (Ubuntu 24.04)
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: Install FFmpeg
+        run: sudo apt-get update && sudo apt-get install -y ffmpeg
+      - name: Install packages
+        run: pip install -r requirements.txt
+      - name: Check no migration is missing
+        run: python manage.py makemigrations --check --dry-run
+      - name: Run tests
+        run: python manage.py test
+
+  app:
+    name: App checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: myapp
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: myapp/package-lock.json
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Check the Android app bundles
+        run: npx expo export --platform android --output-dir /tmp/app-export
+
+  deploy:
+    name: Deploy backend
+    needs: [backend, app]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    # One deploy at a time; a running one is never cut off halfway
+    concurrency:
+      group: deploy-server
+      cancel-in-progress: false
+    env:
+      # Change these two when the server changes
+      SERVER: kk8004419@8.234.112.90
+      SITE: https://8-234-112-90.sslip.io
+      # Set in GitHub: Settings > Secrets and variables > Actions
+      SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+      KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+    steps:
+      - name: Deploy over SSH
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
+            echo "::warning::Not deployed: add the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS secrets first."
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy)
+          printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
+          # The server only lets this key run deploy/server-deploy.sh
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" deploy
+      - name: Check the site answers
+        run: |
+          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then exit 0; fi
+          # "401 sign in first" means nginx, gunicorn and Django are all running
+          code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 "$SITE/api/auth/me/")
+          echo "Answer: $code"
+          test "$code" = "401"
