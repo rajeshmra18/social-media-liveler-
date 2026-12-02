@@ -1,0 +1,40 @@
+# Builds the Android APK on Expo's servers. Only runs when started by hand, because Expo's free plan
+# allows a limited number of builds each month:  GitHub > Actions > Build Android APK > Run workflow
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    name: Start APK build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: myapp
+    env:
+      # Set in GitHub: Settings > Secrets and variables > Actions
+      EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+    steps:
+      - name: Check the Expo token is set
+        working-directory: .
+        run: |
+          if [ -z "$EXPO_TOKEN" ]; then
+            echo "::error::Add the EXPO_TOKEN secret first."
+            exit 1
+          fi
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: myapp/package-lock.json
+      - name: Install packages
+        run: npm ci --no-audit --no-fund
+      - name: Start the build
+        # Does not wait for the build to finish; the APK appears on expo.dev under Builds
+        run: npx --yes eas-cli@27 build --platform android --profile preview --non-interactive --no-wait
