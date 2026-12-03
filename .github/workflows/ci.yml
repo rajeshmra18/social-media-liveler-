@@ -88,9 +88,10 @@ jobs:
     steps:
       - name: Deploy over SSH
         run: |
+          # Red, not a quiet skip: a green run must mean the server really has this commit
           if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then
-            echo "::warning::Not deployed: add the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS secrets first."
-            exit 0
+            echo "::error::Not deployed: the DEPLOY_SSH_KEY and DEPLOY_KNOWN_HOSTS secrets are missing. Add them in Settings > Secrets and variables > Actions > Repository secrets."
+            exit 1
           fi
           install -m 700 -d ~/.ssh
           (umask 077 && printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy)
@@ -100,7 +101,6 @@ jobs:
           ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "deploy $GITHUB_SHA"
       - name: Check the site answers
         run: |
-          if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then exit 0; fi
           # "401 sign in first" means nginx, gunicorn and Django are all running
           code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 "$SITE/api/auth/me/")
           echo "Answer: $code"
