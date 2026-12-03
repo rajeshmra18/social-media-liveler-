@@ -94,7 +94,20 @@ jobs:
             exit 1
           fi
           install -m 700 -d ~/.ssh
-          (umask 077 && printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy)
+          # The key may be pasted as it is (-----BEGIN ... -----END) or as one line made by "base64 -w0",
+          # which survives copying from a browser terminal
+          (
+            umask 077
+            key=$(printf '%s' "$SSH_KEY" | tr -d '\r')
+            case "$key" in
+              -----BEGIN*) printf '%s\n' "$key" > ~/.ssh/deploy ;;
+              *) printf '%s' "$key" | tr -d ' \n\t' | base64 -d > ~/.ssh/deploy 2>/dev/null || true ;;
+            esac
+          )
+          if ! ssh-keygen -y -f ~/.ssh/deploy > /dev/null 2>&1; then
+            echo "::error::DEPLOY_SSH_KEY is not a working private key: it was cut or changed while copying. Make a new key and paste it again."
+            exit 1
+          fi
           printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           # The server only lets this key run deploy/server-deploy.sh. It gets the commit checked here and
           # fails if it cannot put that commit live, so a server stuck on old code no longer shows green.
