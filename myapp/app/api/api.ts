@@ -211,6 +211,8 @@ export interface ApiConversation {
   other: ApiPostAuthor
   last_text: string
   last_from_me: boolean
+  /** Your last message has been read by the other person */
+  last_seen?: boolean
   last_message_at: string
   unread: number
   pinned: boolean
@@ -234,6 +236,8 @@ export interface ApiChatSummary {
   blocked_reason: string | null
   blocked_by_me: boolean
   other_typing: boolean
+  /** Your newest message the other person has read, and when */
+  seen?: { message_id: number; at: string } | null
 }
 
 export type AdStatus = "pending" | "approved" | "live" | "rejected" | "completed"

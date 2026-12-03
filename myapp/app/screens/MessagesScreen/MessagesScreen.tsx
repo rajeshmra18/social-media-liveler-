@@ -207,7 +207,7 @@ export const MessagesScreen: FC<MessagesScreenProps> = function MessagesScreen({
                         )}
                       </View>
                       <Text
-                        text={`${item.last_from_me ? "You: " : ""}${item.last_text}`}
+                        text={item.last_seen ? "Seen" : `${item.last_from_me ? "You: " : ""}${item.last_text}`}
                         style={[$preview, isLoud && $previewUnread]}
                         numberOfLines={1}
                       />

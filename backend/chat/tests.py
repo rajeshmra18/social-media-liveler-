@@ -678,3 +678,58 @@ class UnreadPeopleTests(ChatTestCase):
         blocked = self.write_to_asha(dina)
         self.client.post(reverse("chat-block", args=[blocked]))
         self.assertEqual(self.people(), 0)
+
+
+class SeenTests(ChatTestCase):
+    """The "Seen" under your newest message once the other person has read it, as on Instagram."""
+
+    def setUp(self):
+        super().setUp()
+        self.chat = self.chat_with(self.ben)
+
+    def seen(self):
+        return self.messages(self.chat).data["conversation"]["seen"]
+
+    def last_seen(self):
+        return self.client.get(reverse("chat-list")).data["results"][0]["last_seen"]
+
+    def ben_reads(self):
+        self.sign_in(self.ben)
+        self.client.post(reverse("chat-read", args=[self.chat]))
+        self.sign_in(self.asha)
+
+    def test_not_seen_until_they_open_the_chat(self):
+        self.send(self.chat, "Hi")
+
+        self.assertIsNone(self.seen())
+        self.assertFalse(self.last_seen())
+
+    def test_seen_once_they_read_it(self):
+        first = self.send(self.chat, "Hi").data["id"]
+        self.ben_reads()
+
+        seen = self.seen()
+        self.assertEqual(seen["message_id"], first)
+        self.assertIsNotNone(seen["at"])
+        self.assertTrue(self.last_seen())
+
+    def test_a_newer_message_is_not_seen_yet(self):
+        first = self.send(self.chat, "Hi").data["id"]
+        self.ben_reads()
+        self.send(self.chat, "Are you there?")
+
+        self.assertEqual(self.seen()["message_id"], first)
+        self.assertFalse(self.last_seen())
+
+    def test_reading_their_messages_does_not_mark_yours_seen(self):
+        self.send(self.chat, "Hi")
+        self.sign_in(self.ben)
+        self.send(self.chat, "Hey")
+        self.sign_in(self.asha)
+        self.client.post(reverse("chat-read", args=[self.chat]))
+
+        self.assertIsNone(self.seen())
+        # The newest message is Ben's, so the list has no "Seen" to show
+        self.assertFalse(self.last_seen())
+        self.sign_in(self.ben)
+        self.assertEqual(self.seen()["message_id"], self.messages(self.chat).data["results"][-1]["id"])
