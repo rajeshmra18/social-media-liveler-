@@ -8,11 +8,28 @@ main() {
   local backend="$HOME/liveler/backend"
   local backups="$HOME/liveler-backups"
 
+  # GitHub Actions sends "deploy <commit>": the commit it just checked. Run by hand there is none.
+  local expected=""
+  read -r _ expected _ <<< "${SSH_ORIGINAL_COMMAND:-}" || true
+  if [ -n "$expected" ] && ! [[ "$expected" =~ ^[0-9a-f]{40}$ ]]; then
+    echo "Not a commit: $expected"
+    exit 1
+  fi
+
   cd "$HOME/liveler"
   git fetch --quiet origin main
   git checkout --quiet main
   # Stops here, changing nothing, if files were edited on the server
   git merge --ff-only origin/main
+
+  # The server must now hold the commit GitHub checked (or a newer one). If not, it is fetching from the
+  # wrong place and would only restart old code, so stop before restarting anything.
+  if [ -n "$expected" ] && ! git merge-base --is-ancestor "$expected" HEAD 2>/dev/null; then
+    echo "The server did not get commit ${expected:0:7}: it has $(git log -1 --format='%h %s')."
+    echo "It fetches from: $(git remote get-url origin)"
+    echo "Fix:  git -C ~/liveler remote set-url origin <the GitHub repository address>"
+    exit 1
+  fi
 
   cd "$backend"
   ./env/bin/pip install --quiet -r requirements.txt

@@ -95,8 +95,9 @@ jobs:
           install -m 700 -d ~/.ssh
           (umask 077 && printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy)
           printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
-          # The server only lets this key run deploy/server-deploy.sh
-          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" deploy
+          # The server only lets this key run deploy/server-deploy.sh. It gets the commit checked here and
+          # fails if it cannot put that commit live, so a server stuck on old code no longer shows green.
+          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "deploy $GITHUB_SHA"
       - name: Check the site answers
         run: |
           if [ -z "$SSH_KEY" ] || [ -z "$KNOWN_HOSTS" ]; then exit 0; fi
