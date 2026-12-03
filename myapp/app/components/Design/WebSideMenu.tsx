@@ -42,7 +42,11 @@ function openPageOf(route: BottomTabBarProps["state"]["routes"][number]) {
  * icons, below that a slim rail with the names under them. Notifications sits here too, as the top bar has no room
  * for it in a column.
  */
-export const WebSideMenu = observer(function WebSideMenu({ state, navigation }: BottomTabBarProps) {
+export const WebSideMenu = observer(function WebSideMenu({
+  state,
+  navigation,
+  chatPeople = 0,
+}: BottomTabBarProps & { chatPeople?: number }) {
   const {
     userProfile: { profile, user },
   } = useStores()
@@ -98,6 +102,8 @@ export const WebSideMenu = observer(function WebSideMenu({ state, navigation }: 
               key={route.key}
               compact={!hasFullMenu}
               label={ITEMS[route.name].label}
+              // How many people wrote something not yet read
+              count={route.name === "Chat" ? chatPeople : undefined}
               isOpen={route.key === openTab.key && !isNotifications}
               onPress={() => goTo(route)}
               icon={(color) => <FontAwesome name={ITEMS[route.name].icon} size={18} color={color} />}

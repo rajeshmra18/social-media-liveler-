@@ -1,20 +1,15 @@
-import React, { FC, useEffect, useState, useCallback, useMemo } from "react"
+import React, { FC } from "react"
 import { observer } from "mobx-react-lite"
-import { ProfileTabStackScreenProps } from "../../../navigators"
-import {
-  Screen,
-  Text,
-  TopBar,
-  SectionTitle,
-} from "../../../components"
-import { Styles } from "./Styles"
-import { colors, spacing } from "../../../theme"
-import { FlatList, View, Image, StyleSheet, Pressable } from "react-native"
-import { useStores } from "../../../models"
-import { getVersionDetails, Normalize, normalizeDimensions, SCALER } from "../../../utils"
+import { Linking, Pressable, View } from "react-native"
 import { List } from "react-native-paper"
+import FontAwesome from "@expo/vector-icons/FontAwesome"
+import { ProfileTabStackScreenProps } from "../../../navigators"
+import { Screen, Text, TopBar, SectionTitle } from "../../../components"
+import { Styles } from "./Styles"
+import { colors } from "../../../theme"
+import { getVersionDetails } from "../../../utils"
 import { translate } from "../../../i18n"
-import Entypo from "@expo/vector-icons/Entypo"
+import { HELP_TOPICS, SUPPORT_EMAIL } from "../infoContent"
 
 interface HelpCenterScreenProps extends ProfileTabStackScreenProps<"HelpCenter"> {}
 
@@ -35,53 +30,51 @@ export const HelpCenterScreen: FC<HelpCenterScreenProps> = observer(function Hel
     >
       <View style={Styles.subContainer}>
         <SectionTitle title={translate("profilePage.helpCenter.title")} />
-        {/* <Text style={Styles.text} tx={"dummy.long"} /> */}
+        <Text style={Styles.intro} text="Answers to common questions. Tap a question to open it." />
+
+        {/* One group for the whole page, so opening a question closes the one opened before */}
         <List.AccordionGroup>
-          <List.Accordion
-            style={{ backgroundColor: colors.textDim3 }}
-            left={() => (
-              <Entypo style={{ marginLeft: 5 }} name="dot-single" size={40} color={colors.link} />
-            )}
-            title={translate("profilePage.helpCenter.help1.title")}
-            titleStyle={Styles.textHeading}
-            id="1"
-          >
-            <Text style={Styles.text} tx={"profilePage.helpCenter.help1.detail"} />
-          </List.Accordion>
-          <List.Accordion
-            style={{ backgroundColor: colors.textDim3 }}
-            left={() => (
-              <Entypo style={{ marginLeft: 5 }} name="dot-single" size={40} color={colors.link} />
-            )}
-            title={translate("profilePage.helpCenter.help2.title")}
-            titleStyle={Styles.textHeading}
-            id="2"
-          >
-            <Text style={Styles.text} tx={"profilePage.helpCenter.help2.detail"} />
-          </List.Accordion>
-          <List.Accordion
-            style={{ backgroundColor: colors.textDim3 }}
-            left={() => (
-              <Entypo style={{ marginLeft: 5 }} name="dot-single" size={40} color={colors.link} />
-            )}
-            title={translate("profilePage.helpCenter.help3.title")}
-            titleStyle={Styles.textHeading}
-            id="3"
-          >
-            <Text style={Styles.text} tx={"profilePage.helpCenter.help3.detail"} />
-          </List.Accordion>
-          <List.Accordion
-            style={{ backgroundColor: colors.textDim3 }}
-            left={() => (
-              <Entypo style={{ marginLeft: 5 }} name="dot-single" size={40} color={colors.link} />
-            )}
-            title={translate("profilePage.helpCenter.help4.title")}
-            titleStyle={Styles.textHeading}
-            id="4"
-          >
-            <Text style={Styles.text} tx={"profilePage.helpCenter.help4.detail"} />
-          </List.Accordion>
+          {HELP_TOPICS.map((topic) => (
+            <View key={topic.title} style={Styles.topic}>
+              <View style={Styles.topicHeader}>
+                <View style={Styles.topicIcon}>
+                  <FontAwesome name={topic.icon} size={15} color={colors.theme} />
+                </View>
+                <Text style={Styles.topicTitle} text={topic.title} />
+              </View>
+              <View style={Styles.card}>
+                {topic.questions.map((item, index) => (
+                  <View key={item.q} style={index > 0 ? Styles.questionDivider : undefined}>
+                    <List.Accordion
+                      id={`${topic.title}:${item.q}`}
+                      title={item.q}
+                      titleNumberOfLines={3}
+                      titleStyle={Styles.questionTitle}
+                      style={Styles.question}
+                      rippleColor={colors.lineSeperator}
+                    >
+                      <Text style={Styles.answer} text={item.a} />
+                    </List.Accordion>
+                  </View>
+                ))}
+              </View>
+            </View>
+          ))}
         </List.AccordionGroup>
+
+        {!!SUPPORT_EMAIL && (
+          <View style={Styles.contactCard}>
+            <Text style={Styles.contactTitle} text="Still need help?" />
+            <Text style={Styles.contactText} text={`Write to us at ${SUPPORT_EMAIL} and we will get back to you.`} />
+            <Pressable
+              style={Styles.contactButton}
+              accessibilityRole="button"
+              onPress={() => Linking.openURL(`mailto:${SUPPORT_EMAIL}`).catch(() => {})}
+            >
+              <Text style={Styles.contactButtonText} text="Email support" />
+            </Pressable>
+          </View>
+        )}
       </View>
       <View style={Styles.versionContainer}>
         <Text style={Styles.optionText} text={Version} />

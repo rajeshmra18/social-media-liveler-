@@ -14,6 +14,10 @@ import { showToast } from "../../utils"
 import { useStores } from "../../models"
 import { CARD_MAX_WIDTH, Styles } from "./Styles"
 
+// The server takes videos up to this size (posts/media_checks.py), the same as posts and stories
+const MAX_VIDEO_BYTES = 50 * 1024 * 1024
+const TOO_BIG_MESSAGE = "The video must be 50 MB or smaller. Pick a shorter video, or trim it in your gallery first."
+
 export interface NewVideoProps {
   /**
    * The placeholder text to display if not using `placeholderTx`.
@@ -143,6 +147,11 @@ export const NewVideo = (props: NewVideoProps) => {
       })
       if (picked.canceled) return
       const asset = picked.assets[0]
+      // Checked here so a big video is not sent at all; the server would refuse it after the long upload
+      if (asset.fileSize && asset.fileSize > MAX_VIDEO_BYTES) {
+        setError(TOO_BIG_MESSAGE);
+        return;
+      }
       setError("");
       setVideoEdits(null);
       setPostFile({
@@ -234,7 +243,7 @@ export const NewVideo = (props: NewVideoProps) => {
                 <Ionicons name="videocam" size={26} color={colors.theme} />
               </View>
               <Text text="Choose video" style={Styles.emptyTitle} />
-              <Text text="Tap to pick one from your videos" style={Styles.hint} />
+              <Text text="Tap to pick one from your videos (up to 50 MB)" style={Styles.hint} />
             </Pressable>
           )}
         </ScrollView>
