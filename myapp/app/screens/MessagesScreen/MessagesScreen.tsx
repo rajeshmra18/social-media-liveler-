@@ -34,6 +34,16 @@ const shortTime = (iso: string) => {
   return time.format("D MMM");
 };
 
+/**
+ * The line under the name, as on Instagram: "3 new messages" when more than one is unread, "Seen" once
+ * they have read your last message, otherwise the last message itself.
+ */
+function previewOf(chat: ApiConversation) {
+  if (chat.unread > 1) return `${chat.unread > 99 ? "99+" : chat.unread} new messages`;
+  if (chat.last_seen) return "Seen";
+  return `${chat.last_from_me ? "You: " : ""}${chat.last_text}`;
+}
+
 /** Your conversations, pinned ones first, then the latest. The plus starts a new one; holding a chat shows its options. */
 export const MessagesScreen: FC<MessagesScreenProps> = function MessagesScreen({
   navigation,
@@ -207,7 +217,7 @@ export const MessagesScreen: FC<MessagesScreenProps> = function MessagesScreen({
                         )}
                       </View>
                       <Text
-                        text={item.last_seen ? "Seen" : `${item.last_from_me ? "You: " : ""}${item.last_text}`}
+                        text={previewOf(item)}
                         style={[$preview, isLoud && $previewUnread]}
                         numberOfLines={1}
                       />
