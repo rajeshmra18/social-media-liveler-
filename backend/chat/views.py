@@ -50,6 +50,17 @@ def _message(message, me):
     }
 
 
+def _seen(conversation, me):
+    """Your newest message the other person has read, and when: the "Seen" under it, as on Instagram."""
+    seen = (
+        conversation.messages.filter(sender=me, read_at__isnull=False)
+        .order_by("-id")
+        .values("id", "read_at")
+        .first()
+    )
+    return {"message_id": seen["id"], "at": seen["read_at"]} if seen else None
+
+
 def _conversation(conversation, me):
     other = conversation.other_than(me)
     reason = why_cannot_message(me, other)
@@ -60,6 +71,7 @@ def _conversation(conversation, me):
         "blocked_reason": reason,
         "blocked_by_me": has_blocked(me, other),
         "other_typing": conversation.is_typing(other),
+        "seen": _seen(conversation, me),
     }
 
 
@@ -102,6 +114,7 @@ class ConversationsView(APIView):
                 ),
                 last_text=Subquery(latest.values("text")[:1]),
                 last_sender=Subquery(latest.values("sender_id")[:1]),
+                last_read_at=Subquery(latest.values("read_at")[:1]),
                 pinned_at=Subquery(mine.values("pinned_at")[:1]),
                 muted=Coalesce(Subquery(mine.values("muted")[:1]), Value(False)),
                 blocked_by_me=Exists(my_block),
@@ -117,6 +130,8 @@ class ConversationsView(APIView):
                         "other": PostAuthorSerializer(conversation.other_than(me)).data,
                         "last_text": conversation.last_text,
                         "last_from_me": conversation.last_sender == me.pk,
+                        # Your last message has been read: the list shows "Seen" for it
+                        "last_seen": conversation.last_sender == me.pk and conversation.last_read_at is not None,
                         "last_message_at": conversation.last_message_at,
                         "unread": conversation.unread,
                         "pinned": conversation.pinned_at is not None,

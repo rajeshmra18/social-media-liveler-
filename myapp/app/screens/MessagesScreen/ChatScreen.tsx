@@ -56,6 +56,16 @@ const dayOf = (iso: string) => {
   return day.isSame(moment(), "year") ? day.format("ddd, D MMM") : day.format("D MMM YYYY")
 }
 
+/** "Seen just now", "Seen 5m ago", "Seen 3h ago", "Seen 2d ago", then "Seen 12 Aug", as on Instagram */
+const seenText = (iso: string) => {
+  const minutes = moment().diff(iso, "minutes")
+  if (minutes < 1) return "Seen just now"
+  if (minutes < 60) return `Seen ${minutes}m ago`
+  if (minutes < 24 * 60) return `Seen ${Math.floor(minutes / 60)}h ago`
+  if (minutes < 7 * 24 * 60) return `Seen ${Math.floor(minutes / (24 * 60))}d ago`
+  return `Seen ${moment(iso).format(moment(iso).isSame(moment(), "year") ? "D MMM" : "D MMM YYYY")}`
+}
+
 /** One chat. New messages arrive by asking the server every few seconds while it is open. */
 export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function ChatScreen({ navigation, route, inPane }) {
   const { id } = route.params
@@ -180,6 +190,7 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
   const name = other?.name ?? route.params.name ?? ""
   const photo = other ? other.profile_photo : route.params.photo
   const isTyping = !!summary?.other_typing
+  const seen = summary?.seen
   const canSend = !isSending && !!draft.trim()
 
   return (
@@ -218,6 +229,8 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
             keyExtractor={(message) => String(message.id)}
             style={$messages}
             contentContainerStyle={$messagesContent}
+            // The "Seen" under the last message changes without the messages changing
+            extraData={seen}
             keyboardShouldPersistTaps="handled"
             showsVerticalScrollIndicator={false}
             scrollEventThrottle={100}
@@ -265,6 +278,8 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
               const before = messages[index - 1]
               const startsGroup = !isSameGroup(before, item)
               const endsGroup = !isSameGroup(item, messages[index + 1])
+              // Only under the very last message, and only when it is yours, as on Instagram
+              const isSeen = index === messages.length - 1 && item.from_me && !!seen && seen.message_id >= item.id
               return (
                 <View>
                   {(!before || !isSameDay(before, item)) && (
@@ -294,6 +309,9 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
                       text={moment(item.created_at).format("h:mm A")}
                       style={[$time, item.from_me ? $timeMine : $timeTheirs]}
                     />
+                  )}
+                  {isSeen && (
+                    <Text text={seenText(seen.at)} style={[$time, $timeMine, $seen]} accessibilityLiveRegion="polite" />
                   )}
                 </View>
               )
@@ -534,6 +552,11 @@ const $timeTheirs: TextStyle = {
 const $timeMine: TextStyle = {
   textAlign: "right",
   marginRight: 4,
+}
+
+const $seen: TextStyle = {
+  marginTop: 2,
+  fontFamily: typography.primary.medium,
 }
 
 const $footer: ViewStyle = {
