@@ -2,6 +2,7 @@ import React, { FC, useCallback, useRef, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
+  Platform,
   Pressable,
   TextInput,
   TextStyle,
@@ -16,6 +17,7 @@ import { EmptyNotice, Screen, Text, TopBar } from "../../components"
 import { ApiChatMessage, ApiChatSummary, chatApi } from "../../api/api"
 import { colors, typography } from "../../theme"
 import { sendOnEnter } from "../../utils/webLayout"
+import { refreshUnreadChats } from "../../utils/unreadChats"
 import { ChatAvatar } from "./ChatAvatar"
 import { TypingDots } from "./TypingDots"
 
@@ -80,7 +82,8 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
     setMessages((current) => merge(current, incoming))
   }, [])
 
-  const markRead = useCallback(() => chatApi.markRead(id), [id])
+  // The number on the Chat tab drops as soon as this chat has been read
+  const markRead = useCallback(() => chatApi.markRead(id).then(refreshUnreadChats), [id])
 
   const refresh = useCallback(async () => {
     if (isAsking.current) return
@@ -180,7 +183,15 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
   const canSend = !isSending && !!draft.trim()
 
   return (
-    <Screen preset="fixed" contentContainerStyle={$screen} safeAreaEdges={[]} StatusBarProps={{ style: "light" }}>
+    <Screen
+      preset="fixed"
+      contentContainerStyle={$screen}
+      safeAreaEdges={[]}
+      StatusBarProps={{ style: "light" }}
+      // Android draws edge to edge, so the screen no longer shrinks for the keyboard by itself; this lifts
+      // the message box above the keyboard there too, as on iPhone
+      KeyboardAvoidingViewProps={{ behavior: Platform.OS === "web" ? undefined : "padding" }}
+    >
       <TopBar
         onBack={inPane ? undefined : () => navigation.goBack()}
         title={
@@ -214,6 +225,10 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
               stickToEnd.current = contentSize.height - layoutMeasurement.height - contentOffset.y < NEAR_END
             }}
             onContentSizeChange={() => {
+              if (stickToEnd.current) listRef.current?.scrollToEnd({ animated: false })
+            }}
+            // The list gets shorter when the keyboard opens; the newest message stays in sight
+            onLayout={() => {
               if (stickToEnd.current) listRef.current?.scrollToEnd({ animated: false })
             }}
             ListHeaderComponent={

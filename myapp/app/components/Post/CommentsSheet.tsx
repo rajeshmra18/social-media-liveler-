@@ -2,8 +2,8 @@ import React, { useEffect, useRef, useState } from "react"
 import {
   ActivityIndicator,
   FlatList,
+  Keyboard,
   KeyboardAvoidingView,
-  Modal,
   Platform,
   Pressable,
   TextInput,
@@ -18,10 +18,25 @@ import moment from "moment"
 import { colors, typography } from "../../theme"
 import { sendOnEnter, useWideDialog } from "../../utils/webLayout"
 import { Text } from "../Text"
+import { Overlay } from "../Overlay"
 import { ApiComment, mediaUrl, postsApi } from "../../api/api"
 import { designProfile } from "../../../assets/design"
 
 const MAX_COMMENT = 500
+
+/** True while the phone's keyboard is open */
+function useKeyboardShown() {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    const show = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow", () => setShown(true))
+    const hide = Keyboard.addListener(Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide", () => setShown(false))
+    return () => {
+      show.remove()
+      hide.remove()
+    }
+  }, [])
+  return shown
+}
 
 export interface CommentsSheetProps {
   visible: boolean
@@ -39,6 +54,7 @@ export interface CommentsSheetProps {
  */
 export function CommentsSheet({ visible, postId, onClose, onCountChange, onOpenAccount }: CommentsSheetProps) {
   const insets = useSafeAreaInsets()
+  const keyboardShown = useKeyboardShown()
   const dialog = useWideDialog(600)
   const list = useRef<FlatList<ApiComment>>(null)
   const [comments, setComments] = useState<ApiComment[]>([])
@@ -109,10 +125,16 @@ export function CommentsSheet({ visible, postId, onClose, onCountChange, onOpenA
   const canSend = !!text.trim() && !isSending
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} statusBarTranslucent>
-      <KeyboardAvoidingView style={$fill} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <Pressable style={$backdrop} onPress={onClose} accessibilityLabel="Close comments" />
-        <View style={[$sheet, { paddingBottom: insets.bottom + 8 }, dialog.floating]}>
+    // Drawn in the app's own window (not a Modal) so the keyboard lifts the comment box on Android too
+    <Overlay visible={visible} onRequestClose={onClose} animation="slide">
+      <KeyboardAvoidingView style={$fill} behavior={Platform.OS === "web" ? undefined : "padding"}>
+        <Pressable
+          style={[$backdrop, { minHeight: insets.top + 16 }]}
+          onPress={onClose}
+          accessibilityLabel="Close comments"
+        />
+        {/* The keyboard covers the phone's bottom edge, so the gap for it is only needed while it is closed */}
+        <View style={[$sheet, { paddingBottom: keyboardShown ? 8 : insets.bottom + 8 }, dialog.floating]}>
           <View style={$handle} />
           <View style={$header}>
             <Text text="Comments" style={$title} />
@@ -219,7 +241,7 @@ export function CommentsSheet({ visible, postId, onClose, onCountChange, onOpenA
           </View>
         </View>
       </KeyboardAvoidingView>
-    </Modal>
+    </Overlay>
   )
 }
 
@@ -235,6 +257,8 @@ const $backdrop: ViewStyle = {
 
 const $sheet: ViewStyle = {
   height: "72%",
+  // With the keyboard open there is less room: the sheet gets shorter (the list shrinks), never pushed off the top
+  flexShrink: 1,
   backgroundColor: colors.white,
   borderTopLeftRadius: 26,
   borderTopRightRadius: 26,

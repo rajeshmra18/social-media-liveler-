@@ -58,6 +58,7 @@ import { navigationRef, useBackButtonHandler } from "./navigationUtilities";
 import { getVersionDetails } from "../utils";
 import { Text, WebSideMenu } from "../components";
 import { WebAuthCard, WebColumn, isWeb, useWebLayout } from "../utils/webLayout";
+import { useUnreadChats } from "../utils/unreadChats";
 import { colors, typography } from "../theme";
 import { designProfile } from "../../assets/design";
 
@@ -220,12 +221,14 @@ const authLayout = ({ children }: { children: React.ReactElement }) => <WebAuthC
 const MainTab = () => {
   const insets = useSafeAreaInsets();
   const { isWide } = useWebLayout();
+  // How many people wrote something not yet read, shown on the Chat tab
+  const chatPeople = useUnreadChats();
 
   return (
     // White behind the tab bar, so its rounded top corners do not show the theme background
     <View style={$tabWrapper}>
       <Tab.Navigator
-        tabBar={isWide ? (props) => <WebSideMenu {...props} /> : undefined}
+        tabBar={isWide ? (props) => <WebSideMenu {...props} chatPeople={chatPeople} /> : undefined}
         screenOptions={({ route }) => {
           const item = TAB_ITEMS[route.name];
           return {
@@ -253,6 +256,12 @@ const MainTab = () => {
               height: 70 + insets.bottom,
               paddingBottom: insets.bottom + 8,
             },
+            tabBarBadge:
+              route.name === "Chat" && chatPeople > 0 ? (chatPeople > 9 ? "9+" : chatPeople) : undefined,
+            tabBarBadgeStyle: $tabBadge,
+            // Leaving a tab closes any page opened inside it, so tapping a tab always opens its main page.
+            // Tapping the tab you are on does the same.
+            popToTopOnBlur: true,
           };
         }}
         initialRouteName={"HomeTab"}
@@ -265,8 +274,7 @@ const MainTab = () => {
           component={BusinessDevelopmentTabStack}
         />
         <Tab.Screen name="Chat" component={ChatTabStack} />
-        {/* Leaving the tab closes any page opened inside it, so Profile always opens on your own profile */}
-        <Tab.Screen name="Profile" component={ProfileTabStack} options={{ popToTopOnBlur: true }} />
+        <Tab.Screen name="Profile" component={ProfileTabStack} />
       </Tab.Navigator>
     </View>
   );
@@ -289,6 +297,21 @@ const $tabBar: ViewStyle = {
   shadowRadius: 8,
   elevation: 10,
 };
+
+const $tabBadge = {
+  backgroundColor: colors.white,
+  color: colors.theme,
+  fontSize: 11,
+  fontWeight: "700",
+  minWidth: 18,
+  height: 18,
+  lineHeight: 17,
+  borderRadius: 9,
+  // Keeps it a clear circle on the open tab's white pill too
+  borderWidth: 1.5,
+  borderColor: colors.theme,
+  top: 0,
+} as const;
 
 const $tabIcon: ViewStyle = {
   width: 54,

@@ -1,5 +1,9 @@
 # Builds the Android APK on Expo's servers. Only runs when started by hand, because Expo's free plan
 # allows a limited number of builds each month:  GitHub > Actions > Build Android APK > Run workflow
+#
+# The finished APK is named after the app and its version, for example Liveler-V1.0.apk, and is attached
+# to the run (open the run, then Artifacts at the bottom). The version comes from "version" in
+# myapp/app.json: 1.0.0 gives V1.0, 1.1.0 gives V1.1, 1.0.2 gives V1.0.2.
 name: Build Android APK
 
 on:
@@ -12,7 +16,8 @@ jobs:
   apk:
     name: Start APK build
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    # The free plan can wait in a queue before the build starts
+    timeout-minutes: 180
     defaults:
       run:
         working-directory: myapp
@@ -35,6 +40,29 @@ jobs:
           cache-dependency-path: myapp/package-lock.json
       - name: Install packages
         run: npm ci --no-audit --no-fund
-      - name: Start the build
-        # Does not wait for the build to finish; the APK appears on expo.dev under Builds
-        run: npx --yes eas-cli@27 build --platform android --profile preview --non-interactive --no-wait
+      - name: Work out the APK name
+        id: apk
+        run: |
+          NAME=$(node -p "require('./app.json').expo.name")
+          VERSION=$(node -p "require('./app.json').expo.version")
+          # 1.0.0 -> V1.0, 1.0.2 -> V1.0.2
+          SHORT=$(echo "$VERSION" | sed -E 's/^([0-9]+\.[0-9]+)\.0$/\1/')
+          echo "file=$NAME-V$SHORT.apk" >> "$GITHUB_OUTPUT"
+          echo "label=$NAME V$SHORT" >> "$GITHUB_OUTPUT"
+      - name: Build the APK
+        # Waits for Expo to finish, then saves the build details
+        run: >
+          npx --yes eas-cli@27 build --platform android --profile preview --non-interactive --wait --json
+          --message "${{ steps.apk.outputs.label }}" > build.json
+      - name: Download and rename the APK
+        run: |
+          URL=$(node -p "require('./build.json')[0].artifacts.buildUrl")
+          curl -fsSL --retry 3 -o "${{ steps.apk.outputs.file }}" "$URL"
+          ls -lh "${{ steps.apk.outputs.file }}"
+      - name: Attach the APK to this run
+        uses: actions/upload-artifact@v7
+        with:
+          path: myapp/${{ steps.apk.outputs.file }}
+          # Downloads as the .apk itself, not inside a zip
+          archive: false
+          retention-days: 30

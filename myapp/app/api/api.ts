@@ -577,6 +577,11 @@ const toApiError = (error: any): ApiError => {
     return { status, message: "Something went wrong on the server. Please try again later.", fieldErrors: {} }
   }
 
+  // nginx in front of the server refuses very big uploads with its own page, before Django sees them
+  if (status === 413) {
+    return { status, message: "That file is too big to upload. Videos can be up to 50 MB.", fieldErrors: {} }
+  }
+
   const fieldErrors: Record<string, string> = {}
   let message = ""
   if (data && typeof data === "object") {
@@ -831,6 +836,9 @@ export const chatApi = {
     ),
 
   send: (id: number, text: string) => request<ApiChatMessage>(() => client.post(`${Slug.Chat}${id}/messages/`, { text })),
+
+  /** How many people wrote something you have not read yet (muted chats left out), for the Chat tab. */
+  unreadPeople: () => request<{ people: number }>(() => client.get(`${Slug.Chat}unread/`)),
 
   /** Marks what the other person sent as read. */
   markRead: (id: number) => request<void>(() => client.post(`${Slug.Chat}${id}/read/`)),

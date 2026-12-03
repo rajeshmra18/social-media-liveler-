@@ -3,7 +3,6 @@ import {
   ActivityIndicator,
   FlatList,
   ListViewToken,
-  Modal,
   Pressable,
   StyleSheet,
   TextStyle,
@@ -23,6 +22,7 @@ import { ApiPost, mediaUrl, postsApi } from "../../api/api"
 import { sharePost } from "./sharePost"
 import { viewsText } from "./compactCount"
 import { CommentsSheet } from "./CommentsSheet"
+import { Overlay } from "../Overlay"
 import { HeartBurst, useDoubleTap } from "./HeartBurst"
 import { designProfile } from "../../../assets/design"
 
@@ -140,7 +140,8 @@ export function PostVideoViewer({
   }, [pageHeight])
 
   return (
-    <Modal visible animationType="fade" onRequestClose={onClose} statusBarTranslucent supportedOrientations={["portrait"]}>
+    // Drawn in the app's own window (not a Modal), so the comments opened from here see the keyboard on Android
+    <Overlay visible onRequestClose={onClose} animation="fade">
       <View ref={frame} style={$screen}>
       <View
         style={stageWidth ? { flex: 1, width: stageWidth, alignSelf: "center" } : $screen}
@@ -217,7 +218,7 @@ export function PostVideoViewer({
         </View>
       </View>
       </View>
-    </Modal>
+    </Overlay>
   )
 }
 

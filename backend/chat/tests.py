@@ -625,3 +625,56 @@ class BlockEverywhereTests(ChatOptionsTestCase):
         self.assertEqual(len(self.feed()), 1)
         self.assertEqual(self.client.get(reverse("profile-public", args=[self.ben.pk])).status_code, 200)
         self.assertEqual(self.client.get(reverse("profile-public", args=[self.asha.pk])).status_code, 200)
+
+
+class UnreadPeopleTests(ChatTestCase):
+    """The number on the Chat tab: how many people wrote something you have not read yet."""
+
+    def people(self):
+        return self.client.get(reverse("chat-unread")).data["people"]
+
+    def write_to_asha(self, sender, text="Hi"):
+        self.sign_in(sender)
+        chat = self.chat_with(self.asha)
+        self.send(chat, text)
+        self.sign_in(self.asha)
+        return chat
+
+    def test_needs_a_token(self):
+        self.client.credentials()
+        self.assertEqual(self.client.get(reverse("chat-unread")).status_code, 401)
+
+    def test_counts_people_not_messages(self):
+        self.assertEqual(self.people(), 0)
+        self.write_to_asha(self.ben, "One")
+        self.write_to_asha(self.ben, "Two")
+        self.write_to_asha(self.cara)
+
+        self.assertEqual(self.people(), 2)
+
+    def test_your_own_messages_do_not_count(self):
+        self.send(self.chat_with(self.ben))
+
+        self.assertEqual(self.people(), 0)
+
+    def test_reading_a_chat_takes_that_person_off(self):
+        chat = self.write_to_asha(self.ben)
+        self.write_to_asha(self.cara)
+
+        self.client.post(reverse("chat-read", args=[chat]))
+
+        self.assertEqual(self.people(), 1)
+
+    def test_muted_and_deleted_chats_and_blocked_people_do_not_count(self):
+        muted = self.write_to_asha(self.ben)
+        self.client.patch(reverse("chat-detail", args=[muted]), {"muted": True}, format="json")
+        self.assertEqual(self.people(), 0)
+
+        deleted = self.write_to_asha(self.cara)
+        self.client.delete(reverse("chat-detail", args=[deleted]))
+        self.assertEqual(self.people(), 0)
+
+        dina = person("dina@example.com", "Dina")
+        blocked = self.write_to_asha(dina)
+        self.client.post(reverse("chat-block", args=[blocked]))
+        self.assertEqual(self.people(), 0)

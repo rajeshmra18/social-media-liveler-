@@ -19,6 +19,7 @@ import { ChatAvatar } from "./ChatAvatar";
 import { ChatOptionsSheet } from "./ChatOptionsSheet";
 import { ChatScreen } from "./ChatScreen";
 import { useWebLayout } from "../../utils/webLayout";
+import { refreshUnreadChats } from "../../utils/unreadChats";
 
 interface MessagesScreenProps extends ChatTabStackScreenProps<"Messages"> {}
 
@@ -68,6 +69,8 @@ export const MessagesScreen: FC<MessagesScreenProps> = function MessagesScreen({
     if (result.ok) {
       setConversations(result.data.results);
       setError("");
+      // The Chat tab's number follows the list, for example after muting or deleting a chat
+      refreshUnreadChats();
     } else {
       setError(result.error.message);
     }

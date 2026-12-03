@@ -2,6 +2,7 @@
 Private chats. Only the two people in a conversation can reach it; staff cannot read messages.
 
 GET  /api/chat/                   - your conversations, the latest first, 30 at a time (?page=<n>)
+GET  /api/chat/unread/            - how many people wrote something you have not read yet (the Chat tab badge)
 POST /api/chat/start/             - opens the chat with someone (JSON: user_id)
 PATCH  /api/chat/<id>/            - pins or mutes it for you (JSON: pinned, muted)
 DELETE /api/chat/<id>/            - deletes it for you; the other person keeps their copy
@@ -128,6 +129,28 @@ class ConversationsView(APIView):
                 "pages": page.paginator.num_pages,
             }
         )
+
+
+class UnreadView(APIView):
+    """
+    How many people wrote to you and you have not read it yet, for the number on the Chat tab.
+    Muted chats, deleted chats and people you blocked do not count.
+    """
+
+    def get(self, request):
+        me = request.user
+        mine = ChatPreference.objects.filter(conversation=OuterRef("conversation"), user=me)
+        unread = (
+            Message.objects.filter(conversation__in=Conversation.of(me), read_at__isnull=True)
+            .exclude(sender=me)
+            .exclude(sender__in=Block.objects.filter(blocker=me).values("blocked"))
+            .annotate(
+                cleared_up_to=Coalesce(Subquery(mine.values("cleared_up_to")[:1]), Value(0)),
+                muted=Coalesce(Subquery(mine.values("muted")[:1]), Value(False)),
+            )
+            .filter(id__gt=F("cleared_up_to"), muted=False)
+        )
+        return Response({"people": unread.values("sender").distinct().count()})
 
 
 class StartView(APIView):
