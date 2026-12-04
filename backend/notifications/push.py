@@ -23,6 +23,14 @@ TIMEOUT_SECONDS = 10
 MAX_BODY_LENGTH = 180
 
 
+def external_id(user):
+    """
+    The name an account has in OneSignal; the app signs in with the same (app/services/push.native.ts).
+    Not the bare id: OneSignal refuses "0", "1" and "-1" as names, so account 1 could never be reached.
+    """
+    return f"liveler-{user.pk}"
+
+
 def push_enabled():
     return bool(settings.ONESIGNAL_APP_ID and settings.ONESIGNAL_REST_API_KEY)
 
@@ -44,7 +52,7 @@ def send_push(recipient, body, data, title=None, group=None):
     payload = {
         "app_id": settings.ONESIGNAL_APP_ID,
         "target_channel": "push",
-        "include_aliases": {"external_id": [str(recipient.pk)]},
+        "include_aliases": {"external_id": [external_id(recipient)]},
         "contents": {"en": _shorten(body)},
         # The app reads this when the push is tapped, to open the right screen
         "data": data,

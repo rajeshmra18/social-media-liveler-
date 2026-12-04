@@ -51,7 +51,8 @@ export function startPush() {
 export function pushSignIn(userId: number) {
   const OneSignal = oneSignal()
   if (!OneSignal) return
-  OneSignal.login(String(userId))
+  // Same name the server sends to (backend/notifications/push.py). Not the bare id: OneSignal refuses "1"
+  OneSignal.login(`liveler-${userId}`)
   // Android 13 and newer ask once; after a "Don't allow" the phone's settings decide
   OneSignal.Notifications.requestPermission(false).catch(() => {})
 }
