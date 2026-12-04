@@ -31,6 +31,13 @@
     },
     "plugins": [
       [
+        "onesignal-expo-plugin",
+        {
+          "mode": "production",
+          "disableLocation": true
+        }
+      ],
+      [
         "expo-splash-screen",
         {
           "backgroundColor": "#9E0813",

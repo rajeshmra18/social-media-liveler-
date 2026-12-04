@@ -2,6 +2,7 @@ import { flow, getRoot, Instance, SnapshotOut, types } from "mobx-state-tree"
 import moment from "moment"
 import { ApiError, authApi, Gender } from "../../api/api"
 import { clear, load, remove, save } from "../../utils"
+import { pushSignOut } from "../../services/push"
 import { getDefaultCountryCode, getPhoneError } from "../../utils/countries"
 
 const EMAIL_FORMAT = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -97,6 +98,7 @@ export const AuthModel = types
           // Also keep the user signed in when the server simply cannot be reached
           store.authToken = authToken
         } else {
+          pushSignOut()
           yield remove("@token")
         }
       }),
@@ -104,6 +106,7 @@ export const AuthModel = types
       verifySession: flow(function* verifySession() {
         const result = yield authApi.me()
         if (!result.ok && result.error.status === 401) {
+          pushSignOut()
           store.authToken = undefined
           yield remove("@token")
         }
@@ -115,6 +118,7 @@ export const AuthModel = types
       signOutIfNotRemembered: flow(function* signOutIfNotRemembered() {
         if (!store.authToken || store.rememberMe || store.signedInThisSession) return false
         // Remove the saved token first, or loadAuthToken would take it straight back
+        pushSignOut()
         yield remove("@token")
         store.authToken = undefined
         return true
@@ -183,6 +187,8 @@ export const AuthModel = types
       logout: flow(function* logout() {
         // Ask the server to forget this login first; it needs the token that is still saved
         yield authApi.logout()
+        // This phone stops getting the account's pushes
+        pushSignOut()
         store.authToken = undefined
         clearForm()
         // The next person to sign in must not see this person's posts

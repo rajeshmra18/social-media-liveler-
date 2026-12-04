@@ -16,7 +16,8 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_API_URL": "https://8-234-112-90.sslip.io"
+        "EXPO_PUBLIC_API_URL": "https://8-234-112-90.sslip.io",
+        "EXPO_PUBLIC_ONESIGNAL_APP_ID": ""
       }
     }
   }

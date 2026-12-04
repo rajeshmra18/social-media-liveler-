@@ -6,6 +6,8 @@ from django.dispatch import receiver
 from authentication.models import Follow
 from posts.models import Comment, Like, Post
 
+from .push import push_notification
+
 
 class Notification(models.Model):
     """
@@ -38,11 +40,13 @@ class Notification(models.Model):
 def like_added(sender, instance, created, **kwargs):
     # Liking your own post tells nobody anything
     if created and instance.user_id != instance.post.author_id:
-        Notification.objects.create(
-            recipient_id=instance.post.author_id,
-            actor_id=instance.user_id,
-            kind=Notification.Kind.LIKE,
-            post_id=instance.post_id,
+        push_notification(
+            Notification.objects.create(
+                recipient_id=instance.post.author_id,
+                actor_id=instance.user_id,
+                kind=Notification.Kind.LIKE,
+                post_id=instance.post_id,
+            )
         )
 
 
@@ -57,12 +61,14 @@ def like_removed(sender, instance, **kwargs):
 def comment_added(sender, instance, created, **kwargs):
     # A deleted comment takes its notification with it (the foreign key above)
     if created and instance.author_id != instance.post.author_id:
-        Notification.objects.create(
-            recipient_id=instance.post.author_id,
-            actor_id=instance.author_id,
-            kind=Notification.Kind.COMMENT,
-            post_id=instance.post_id,
-            comment=instance,
+        push_notification(
+            Notification.objects.create(
+                recipient_id=instance.post.author_id,
+                actor_id=instance.author_id,
+                kind=Notification.Kind.COMMENT,
+                post_id=instance.post_id,
+                comment=instance,
+            )
         )
 
 
@@ -70,10 +76,12 @@ def comment_added(sender, instance, created, **kwargs):
 def follow_saved(sender, instance, created, **kwargs):
     accepted = instance.status == Follow.Status.ACCEPTED
     if created:
-        Notification.objects.create(
-            recipient_id=instance.following_id,
-            actor_id=instance.follower_id,
-            kind=Notification.Kind.FOLLOW if accepted else Notification.Kind.FOLLOW_REQUEST,
+        push_notification(
+            Notification.objects.create(
+                recipient_id=instance.following_id,
+                actor_id=instance.follower_id,
+                kind=Notification.Kind.FOLLOW if accepted else Notification.Kind.FOLLOW_REQUEST,
+            )
         )
     elif accepted:
         # A request that was accepted now reads as a follow

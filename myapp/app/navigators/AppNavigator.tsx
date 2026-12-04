@@ -55,6 +55,7 @@ import {
 } from "../screens"
 import type { FollowListParams } from "../screens/FollowListScreen/FollowListScreen";
 import { navigationRef, useBackButtonHandler } from "./navigationUtilities";
+import { PushData, pushSignIn, setPushHandlers } from "../services/push";
 import { getVersionDetails } from "../utils";
 import { Text, WebSideMenu } from "../components";
 import { WebAuthCard, WebColumn, isWeb, useWebLayout } from "../utils/webLayout";
@@ -490,10 +491,23 @@ const AppStack = observer(function AppStack() {
       signOutIfNotRemembered,
       isAuthenticated,
     },
-    userProfile: { getUserProfile },
+    userProfile: { getUserProfile, user },
   } = useStores();
 
   const isAppJustOpened = useRef(true);
+  const userId = user.id;
+
+  // Pushes for this account come to this phone while it is signed in here (sign-outs are in the Auth store)
+  useEffect(() => {
+    if (isAuthenticated && userId) pushSignIn(userId);
+  }, [isAuthenticated, userId]);
+
+  // A tapped push opens what it is about; one tapped while signed out waits for the sign-in
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    setPushHandlers({ open: openFromPush, isOnScreen: isOpenFromPush });
+    return () => setPushHandlers(null);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const fetchData = async () => {
@@ -531,6 +545,31 @@ const AppStack = observer(function AppStack() {
     </AppMainStack.Navigator>
   );
 });
+
+/** Opens the chat a message push is about, or the Notifications page for the rest */
+function openFromPush(data: PushData) {
+  if (!navigationRef.isReady()) return;
+  const navigation = navigationRef as any;
+  if (data.kind === "message" && data.conversation_id) {
+    // "initial: false" keeps the chat list under the chat, so Back goes there
+    navigation.navigate("MainTab", {
+      screen: "Chat",
+      params: { screen: "ChatDetail", initial: false, params: { id: Number(data.conversation_id), name: data.name } },
+    });
+  } else if (data.kind) {
+    navigation.navigate("MainTab", {
+      screen: "HomeTab",
+      params: { screen: "Notifications", initial: false },
+    });
+  }
+}
+
+/** True when a message push is for the chat that is open now */
+function isOpenFromPush(data: PushData) {
+  if (data.kind !== "message" || !navigationRef.isReady()) return false;
+  const route = navigationRef.getCurrentRoute() as { name: string; params?: any } | undefined;
+  return route?.name === "ChatDetail" && Number(route.params?.id) === Number(data.conversation_id);
+}
 
 /** Pages reached from several tabs have the same address inside each */
 const sharedPages = {
