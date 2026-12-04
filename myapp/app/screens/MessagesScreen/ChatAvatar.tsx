@@ -11,10 +11,12 @@ export interface ChatAvatarProps {
   size: number
   /** Puts a red ring around it, for a chat with unread messages */
   ringed?: boolean
+  /** A green dot at the bottom right: they have the app open now */
+  online?: boolean
 }
 
 /** Someone's photo, or the first letter of their name when they have none */
-export function ChatAvatar({ name, photo, size, ringed }: ChatAvatarProps) {
+export function ChatAvatar({ name, photo, size, ringed, online }: ChatAvatarProps) {
   const round = { width: size, height: size, borderRadius: size / 2 }
   const uri = mediaUrl(photo)
 
@@ -30,6 +32,12 @@ export function ChatAvatar({ name, photo, size, ringed }: ChatAvatarProps) {
           />
         </View>
       )}
+      {online && (
+        <View
+          style={[$onlineDot, { width: size * 0.27, height: size * 0.27, borderRadius: size * 0.135 }]}
+          accessibilityLabel="Online"
+        />
+      )}
     </View>
   )
 }
@@ -38,6 +46,17 @@ const $ring: ViewStyle = {
   padding: 2,
   borderWidth: 2,
   borderColor: colors.theme,
+}
+
+const $onlineDot: ViewStyle = {
+  position: "absolute",
+  right: 0,
+  bottom: 0,
+  minWidth: 10,
+  minHeight: 10,
+  backgroundColor: colors.design.online,
+  borderWidth: 2.5,
+  borderColor: colors.white,
 }
 
 const $photo = {

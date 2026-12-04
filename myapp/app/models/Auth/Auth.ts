@@ -1,6 +1,6 @@
 import { flow, getRoot, Instance, SnapshotOut, types } from "mobx-state-tree"
 import moment from "moment"
-import { ApiError, authApi, Gender } from "../../api/api"
+import { ApiError, authApi, chatApi, Gender } from "../../api/api"
 import { clear, load, remove, save } from "../../utils"
 import { pushSignOut } from "../../services/push"
 import { getDefaultCountryCode, getPhoneError } from "../../utils/countries"
@@ -185,7 +185,9 @@ export const AuthModel = types
         return { ok: true } as AuthActionResult
       }),
       logout: flow(function* logout() {
-        // Ask the server to forget this login first; it needs the token that is still saved
+        // Ask the server to forget this login first; it needs the token that is still saved. Others stop
+        // seeing you online at once too.
+        yield chatApi.presence(false)
         yield authApi.logout()
         // This phone stops getting the account's pushes
         pushSignOut()

@@ -190,6 +190,7 @@ export const MessagesScreen: FC<MessagesScreenProps> = function MessagesScreen({
                     photo={item.other.profile_photo}
                     size={52}
                     ringed={isLoud}
+                    online={item.online}
                   />
                   <View style={$content}>
                     <View style={$nameBlock}>

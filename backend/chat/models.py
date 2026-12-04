@@ -10,6 +10,8 @@ from authentication.models import Follow
 MAX_MESSAGE_LENGTH = 2000
 # Someone counts as typing for this long after the app last said so, so a closed app cannot leave it on
 TYPING_SECONDS = 4
+# Your own message can be edited or unsent for this long after sending it
+CHANGE_MINUTES = 5
 
 
 class Conversation(models.Model):
@@ -22,6 +24,8 @@ class Conversation(models.Model):
     last_message_at = models.DateTimeField(null=True, blank=True)
     low_typing_at = models.DateTimeField(null=True, blank=True)
     high_typing_at = models.DateTimeField(null=True, blank=True)
+    # Last time a message here was edited or unsent, so an open chat knows to load its messages again
+    changed_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints = [
@@ -64,6 +68,8 @@ class Message(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     # Empty until the other person has opened the chat
     read_at = models.DateTimeField(null=True, blank=True)
+    # Set when the sender changed the text; the app shows "Edited"
+    edited_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["id"]
@@ -74,6 +80,10 @@ class Message(models.Model):
 
     def __str__(self):
         return f"Message {self.pk} in {self.conversation_id}"
+
+    def can_change(self, user):
+        """Only the sender, and only within CHANGE_MINUTES of sending, may edit or unsend it."""
+        return self.sender_id == user.pk and timezone.now() - self.created_at < timedelta(minutes=CHANGE_MINUTES)
 
 
 class ChatPreference(models.Model):
