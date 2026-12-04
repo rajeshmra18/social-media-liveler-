@@ -733,3 +733,156 @@ class SeenTests(ChatTestCase):
         self.assertFalse(self.last_seen())
         self.sign_in(self.ben)
         self.assertEqual(self.seen()["message_id"], self.messages(self.chat).data["results"][-1]["id"])
+
+
+class PresenceTests(ChatTestCase):
+    def setUp(self):
+        super().setUp()
+        self.chat = self.chat_with(self.ben)
+        self.send(self.chat, "Hi")
+
+    def ben_says(self, online):
+        self.sign_in(self.ben)
+        response = self.client.post(reverse("chat-presence"), {"online": online}, format="json")
+        self.assertEqual(response.status_code, 204)
+        self.sign_in(self.asha)
+
+    def summary(self):
+        return self.messages(self.chat).data["conversation"]
+
+    def in_list(self):
+        return self.client.get(reverse("chat-list")).data["results"][0]["online"]
+
+    def test_needs_a_token(self):
+        self.client.credentials()
+        self.assertEqual(self.client.post(reverse("chat-presence"), {"online": True}).status_code, 401)
+
+    def test_never_opened_is_offline_with_no_last_seen(self):
+        self.assertFalse(self.summary()["other_online"])
+        self.assertIsNone(self.summary()["other_last_seen"])
+        self.assertFalse(self.in_list())
+
+    def test_online_while_the_app_is_open(self):
+        self.ben_says(True)
+
+        self.assertTrue(self.summary()["other_online"])
+        self.assertTrue(self.in_list())
+
+    def test_closing_the_app_leaves_last_seen(self):
+        self.ben_says(True)
+        self.ben_says(False)
+
+        summary = self.summary()
+        self.assertFalse(summary["other_online"])
+        self.assertIsNotNone(summary["other_last_seen"])
+        self.assertFalse(self.in_list())
+
+    def test_a_phone_gone_quiet_counts_as_offline(self):
+        self.ben_says(True)
+        User.objects.filter(pk=self.ben.pk).update(last_seen_at=timezone.now() - timedelta(seconds=71))
+
+        self.assertFalse(self.summary()["other_online"])
+        self.assertFalse(self.in_list())
+
+    def test_hidden_across_a_block_either_way(self):
+        self.ben_says(True)
+        Block.objects.create(blocker=self.ben, blocked=self.asha)
+
+        self.assertFalse(self.summary()["other_online"])
+        self.assertIsNone(self.summary()["other_last_seen"])
+        self.assertFalse(self.in_list())
+
+        Block.objects.all().delete()
+        Block.objects.create(blocker=self.asha, blocked=self.ben)
+        self.assertFalse(self.summary()["other_online"])
+        self.assertFalse(self.in_list())
+
+    def test_a_closed_account_shows_nothing(self):
+        self.ben_says(True)
+        User.objects.filter(pk=self.ben.pk).update(is_active=False)
+
+        self.assertFalse(self.summary()["other_online"])
+        self.assertIsNone(self.summary()["other_last_seen"])
+
+
+class EditAndUnsendTests(ChatTestCase):
+    def setUp(self):
+        super().setUp()
+        self.chat = self.chat_with(self.ben)
+        self.mine = self.send(self.chat, "Helo").data["id"]
+
+    def url(self, message_id=None):
+        return reverse("chat-message", args=[self.chat, message_id or self.mine])
+
+    def edit(self, text="Hello", message_id=None):
+        return self.client.patch(self.url(message_id), {"text": text}, format="json")
+
+    def unsend(self, message_id=None):
+        return self.client.delete(self.url(message_id))
+
+    def age(self, minutes):
+        Message.objects.filter(pk=self.mine).update(created_at=timezone.now() - timedelta(minutes=minutes))
+
+    def changed_at(self):
+        return self.messages(self.chat).data["conversation"]["changed_at"]
+
+    def test_edit_changes_the_text_for_both_and_marks_it(self):
+        response = self.edit("Hello")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data["text"], "Hello")
+        self.assertTrue(response.data["edited"])
+
+        self.sign_in(self.ben)
+        [message] = self.messages(self.chat).data["results"]
+        self.assertEqual(message["text"], "Hello")
+        self.assertTrue(message["edited"])
+        self.assertIsNotNone(self.changed_at())
+
+    def test_unsend_removes_it_for_both(self):
+        self.assertEqual(self.unsend().status_code, 204)
+
+        self.sign_in(self.ben)
+        self.assertEqual(self.messages(self.chat).data["results"], [])
+        self.assertIsNotNone(self.changed_at())
+
+    def test_the_list_shows_the_message_before_or_drops_an_empty_chat(self):
+        self.unsend()
+        self.assertEqual(self.client.get(reverse("chat-list")).data["results"], [])
+
+        first = self.send(self.chat, "First").data["id"]
+        second = self.send(self.chat, "Second").data["id"]
+        self.unsend(second)
+        row = self.client.get(reverse("chat-list")).data["results"][0]
+        self.assertEqual(row["last_text"], "First")
+        self.assertEqual(Conversation.objects.get(pk=self.chat).last_message_at, Message.objects.get(pk=first).created_at)
+
+    def test_only_in_the_first_five_minutes(self):
+        self.age(5)
+        self.assertEqual(self.edit().status_code, 403)
+        self.assertEqual(self.unsend().status_code, 403)
+        self.assertEqual(Message.objects.get(pk=self.mine).text, "Helo")
+
+    def test_never_someone_elses_message(self):
+        self.sign_in(self.ben)
+        self.assertEqual(self.edit().status_code, 403)
+        self.assertEqual(self.unsend().status_code, 403)
+        self.assertTrue(Message.objects.filter(pk=self.mine).exists())
+
+    def test_outsiders_cannot_reach_it(self):
+        self.sign_in(self.cara)
+        self.assertEqual(self.edit().status_code, 404)
+        self.assertEqual(self.unsend().status_code, 404)
+
+    def test_an_edit_needs_text(self):
+        self.assertEqual(self.edit("   ").status_code, 400)
+        self.assertEqual(self.edit("x" * 2001).status_code, 400)
+
+    def test_no_edit_after_a_block_but_unsend_still_works(self):
+        Block.objects.create(blocker=self.ben, blocked=self.asha)
+        self.assertEqual(self.edit().status_code, 403)
+        self.assertEqual(self.unsend().status_code, 204)
+
+    def test_the_same_text_is_not_an_edit(self):
+        response = self.edit("Helo")
+        self.assertFalse(response.data["edited"])
+        self.assertIsNone(self.changed_at())

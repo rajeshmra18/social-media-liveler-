@@ -10,6 +10,8 @@ import {
   ViewStyle,
 } from "react-native"
 import { useFocusEffect } from "@react-navigation/native"
+import { GestureDetector, GestureHandlerRootView, usePanGesture } from "react-native-gesture-handler"
+import Animated, { SharedValue, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated"
 import FontAwesome from "@expo/vector-icons/FontAwesome"
 import moment from "moment"
 import { ChatTabStackScreenProps } from "../../navigators"
@@ -20,6 +22,7 @@ import { sendOnEnter } from "../../utils/webLayout"
 import { refreshUnreadChats } from "../../utils/unreadChats"
 import { ChatAvatar } from "./ChatAvatar"
 import { TypingDots } from "./TypingDots"
+import { MessageOptionsSheet } from "./MessageOptionsSheet"
 
 interface ChatScreenProps extends ChatTabStackScreenProps<"ChatDetail"> {}
 
@@ -27,8 +30,15 @@ interface ChatScreenProps extends ChatTabStackScreenProps<"ChatDetail"> {}
 const REFRESH_MS = 2000
 /** How often the server is told you are still typing. Must stay well under its TYPING_SECONDS. */
 const TYPING_SEND_MS = 2500
-/** Messages this close together from one person sit together, with one time under them */
+/** Messages this close together from one person sit together */
 const GROUP_MINUTES = 5
+/** How far the messages slide left to show their times, as on Instagram */
+const TIME_SLIDE = 72
+/** Your own message can be edited or unsent this long after sending it; the server checks it too */
+const CHANGE_MINUTES = 5
+
+const canChange = (message: ApiChatMessage) =>
+  message.from_me && moment().diff(message.created_at, "seconds") < CHANGE_MINUTES * 60
 /** Within this distance of the end, the list follows new messages */
 const NEAR_END = 80
 
@@ -66,6 +76,17 @@ const seenText = (iso: string) => {
   return `Seen ${moment(iso).format(moment(iso).isSame(moment(), "year") ? "D MMM" : "D MMM YYYY")}`
 }
 
+/** Under the name at the top when they are not in the app now */
+const lastSeenText = (iso: string) => {
+  const when = moment(iso)
+  const minutes = moment().diff(when, "minutes")
+  if (minutes < 1) return "Last seen just now"
+  if (minutes < 60) return `Last seen ${minutes}m ago`
+  if (when.isSame(moment(), "day")) return `Last seen today at ${when.format("h:mm A")}`
+  if (when.isSame(moment().subtract(1, "day"), "day")) return `Last seen yesterday at ${when.format("h:mm A")}`
+  return `Last seen ${when.format(when.isSame(moment(), "year") ? "D MMM" : "D MMM YYYY")}`
+}
+
 /** One chat. New messages arrive by asking the server every few seconds while it is open. */
 export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function ChatScreen({ navigation, route, inPane }) {
   const { id } = route.params
@@ -79,6 +100,10 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
   const [isSending, setIsSending] = useState(false)
   const [sendError, setSendError] = useState("")
   const [isUnblocking, setIsUnblocking] = useState(false)
+  /** Your message held down, for the Edit / Unsend sheet */
+  const [held, setHeld] = useState<ApiChatMessage | null>(null)
+  /** Your message being edited in the box at the bottom */
+  const [editing, setEditing] = useState<ApiChatMessage | null>(null)
 
   const listRef = useRef<FlatList<ApiChatMessage>>(null)
   const newestId = useRef(0)
@@ -86,6 +111,24 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
   // Someone reading older messages must not be pulled down to the end
   const stickToEnd = useRef(true)
   const typingSentAt = useRef(0)
+  // The server's mark for edits and unsends; when it moves, the latest messages are loaded again
+  const changedAt = useRef<string | null | undefined>(undefined)
+
+  // Dragging the messages left shows when each was sent; letting go slides them back
+  const slide = useSharedValue(0)
+  const slideForTimes = usePanGesture({
+    // Only a drag to the left starts it; an up or down drag stays a scroll
+    activeOffsetX: [-12, 10000],
+    failOffsetY: [-12, 12],
+    onUpdate: (event) => {
+      "worklet"
+      slide.value = Math.max(-TIME_SLIDE, Math.min(0, event.translationX))
+    },
+    onFinalize: () => {
+      "worklet"
+      slide.value = withTiming(0, { duration: 180 })
+    },
+  })
 
   const take = useCallback((incoming: ApiChatMessage[]) => {
     if (incoming.length) newestId.current = Math.max(newestId.current, incoming[incoming.length - 1].id)
@@ -94,6 +137,23 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
 
   // The number on the Chat tab drops as soon as this chat has been read
   const markRead = useCallback(() => chatApi.markRead(id).then(refreshUnreadChats), [id])
+
+  /** Loads the latest messages again after an edit or unsend, replacing what was shown for them */
+  const reloadLatest = useCallback(async () => {
+    const askedUpTo = newestId.current
+    const result = await chatApi.messages(id, {})
+    if (!result.ok) return
+    const fresh = result.data.results
+    const first = fresh.length ? fresh[0].id : 0
+    // Anything up to here that is missing from the answer was unsent
+    const upTo = Math.max(askedUpTo, fresh.length ? fresh[fresh.length - 1].id : 0)
+    setMessages((current) => [
+      ...(fresh.length ? current.filter((message) => message.id < first) : []),
+      ...fresh,
+      // Anything that arrived while this was being asked for stays
+      ...current.filter((message) => message.id > upTo),
+    ])
+  }, [id])
 
   const refresh = useCallback(async () => {
     if (isAsking.current) return
@@ -109,12 +169,18 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
     }
     setLoadError("")
     setSummary(result.data.conversation)
+    const changed = result.data.conversation.changed_at ?? null
+    if (isFirst || changedAt.current === undefined) changedAt.current = changed
+    else if (changed !== changedAt.current) {
+      changedAt.current = changed
+      reloadLatest()
+    }
     if (isFirst) setHasMore(result.data.has_more)
     if (result.data.results.length) {
       take(result.data.results)
       if (result.data.results.some((message) => !message.from_me)) markRead()
     }
-  }, [id, markRead, take])
+  }, [id, markRead, take, reloadLatest])
 
   const stopTyping = useCallback(() => {
     if (!typingSentAt.current) return
@@ -137,6 +203,8 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
   function changeDraft(text: string) {
     setDraft(text)
     setSendError("")
+    // Editing an old message is not typing a new one
+    if (editing) return
     if (!text.trim()) {
       stopTyping()
     } else if (Date.now() - typingSentAt.current >= TYPING_SEND_MS) {
@@ -157,9 +225,47 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
     }
   }
 
+  function startEdit(message: ApiChatMessage) {
+    setHeld(null)
+    stopTyping()
+    setEditing(message)
+    setDraft(message.text)
+    setSendError("")
+  }
+
+  function cancelEdit() {
+    setEditing(null)
+    setDraft("")
+    setSendError("")
+  }
+
+  async function unsend(message: ApiChatMessage) {
+    setHeld(null)
+    if (editing?.id === message.id) cancelEdit()
+    const result = await chatApi.unsend(id, message.id)
+    if (result.ok) setMessages((current) => current.filter((item) => item.id !== message.id))
+    else setSendError(result.error.message)
+  }
+
+  async function saveEdit(text: string) {
+    if (!editing) return
+    setIsSending(true)
+    setSendError("")
+    const result = await chatApi.editMessage(id, editing.id, text)
+    setIsSending(false)
+    if (result.ok) {
+      setMessages((current) => current.map((item) => (item.id === result.data.id ? result.data : item)))
+      setEditing(null)
+      setDraft("")
+    } else {
+      setSendError(result.error.fieldErrors.text ?? result.error.message)
+    }
+  }
+
   async function send() {
     const text = draft.trim()
     if (!text || isSending) return
+    if (editing) return saveEdit(text)
     setIsSending(true)
     setSendError("")
     const result = await chatApi.send(id, text)
@@ -190,6 +296,8 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
   const name = other?.name ?? route.params.name ?? ""
   const photo = other ? other.profile_photo : route.params.photo
   const isTyping = !!summary?.other_typing
+  const isOnline = !!summary?.other_online
+  const lastSeen = summary?.other_last_seen
   const seen = summary?.seen
   const canSend = !isSending && !!draft.trim()
 
@@ -211,7 +319,16 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
               <ChatAvatar name={name} photo={photo} size={38} />
               <View style={$headerText}>
                 <Text text={name} style={$headerName} numberOfLines={1} />
-                {isTyping && <Text text="typing…" style={$headerTyping} accessibilityLiveRegion="polite" />}
+                {isTyping ? (
+                  <Text text="typing…" style={$headerTyping} accessibilityLiveRegion="polite" />
+                ) : isOnline ? (
+                  <View style={$headerOnline}>
+                    <View style={$headerOnlineDot} />
+                    <Text text="Online" style={$headerTyping} />
+                  </View>
+                ) : lastSeen ? (
+                  <Text text={lastSeenText(lastSeen)} style={$headerTyping} numberOfLines={1} />
+                ) : null}
               </View>
             </View>
           ) : undefined
@@ -223,103 +340,92 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
 
       {!!summary && (
         <>
-          <FlatList
-            ref={listRef}
-            data={messages}
-            keyExtractor={(message) => String(message.id)}
-            style={$messages}
-            contentContainerStyle={$messagesContent}
-            // The "Seen" under the last message changes without the messages changing
-            extraData={seen}
-            keyboardShouldPersistTaps="handled"
-            showsVerticalScrollIndicator={false}
-            scrollEventThrottle={100}
-            onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
-              stickToEnd.current = contentSize.height - layoutMeasurement.height - contentOffset.y < NEAR_END
-            }}
-            onContentSizeChange={() => {
-              if (stickToEnd.current) listRef.current?.scrollToEnd({ animated: false })
-            }}
-            // The list gets shorter when the keyboard opens; the newest message stays in sight
-            onLayout={() => {
-              if (stickToEnd.current) listRef.current?.scrollToEnd({ animated: false })
-            }}
-            ListHeaderComponent={
-              hasMore ? (
-                <Pressable onPress={loadOlder} disabled={isLoadingOlder} style={$older} accessibilityRole="button">
-                  {isLoadingOlder ? (
-                    <ActivityIndicator color={colors.theme} />
-                  ) : (
-                    <Text text="Load earlier messages" style={$olderText} />
-                  )}
-                </Pressable>
-              ) : undefined
-            }
-            ListEmptyComponent={
-              <View style={$hello}>
-                <ChatAvatar name={name} photo={photo} size={84} />
-                <Text text={name} style={$helloName} numberOfLines={1} />
-                <Text text={`Say hello to ${name}.`} style={$helloText} />
-              </View>
-            }
-            ListFooterComponent={
-              isTyping ? (
-                <View style={[$row, $rowFirst]} accessibilityLabel={`${name} is typing`}>
-                  <View style={$avatarSlot}>
-                    <ChatAvatar name={name} photo={photo} size={28} />
-                  </View>
-                  <View style={[$bubble, $bubbleTheirs, $typingBubble]}>
-                    <TypingDots />
-                  </View>
-                </View>
-              ) : undefined
-            }
-            renderItem={({ item, index }) => {
-              const before = messages[index - 1]
-              const startsGroup = !isSameGroup(before, item)
-              const endsGroup = !isSameGroup(item, messages[index + 1])
-              // Only under the very last message, and only when it is yours, as on Instagram
-              const isSeen = index === messages.length - 1 && item.from_me && !!seen && seen.message_id >= item.id
-              return (
-                <View>
-                  {(!before || !isSameDay(before, item)) && (
-                    <View style={$dayPill}>
-                      <Text text={dayOf(item.created_at)} style={$dayText} />
+          <GestureHandlerRootView style={$messages}>
+            <GestureDetector gesture={slideForTimes}>
+              <View style={$messages} collapsable={false}>
+                <FlatList
+                  ref={listRef}
+                  data={messages}
+                  keyExtractor={(message) => String(message.id)}
+                  style={$messages}
+                  contentContainerStyle={$messagesContent}
+                  // The "Seen" under the last message changes without the messages changing
+                  extraData={seen}
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={false}
+                  scrollEventThrottle={100}
+                  onScroll={({ nativeEvent: { contentOffset, contentSize, layoutMeasurement } }) => {
+                    stickToEnd.current = contentSize.height - layoutMeasurement.height - contentOffset.y < NEAR_END
+                  }}
+                  onContentSizeChange={() => {
+                    if (stickToEnd.current) listRef.current?.scrollToEnd({ animated: false })
+                  }}
+                  // The list gets shorter when the keyboard opens; the newest message stays in sight
+                  onLayout={() => {
+                    if (stickToEnd.current) listRef.current?.scrollToEnd({ animated: false })
+                  }}
+                  ListHeaderComponent={
+                    hasMore ? (
+                      <Pressable onPress={loadOlder} disabled={isLoadingOlder} style={$older} accessibilityRole="button">
+                        {isLoadingOlder ? (
+                          <ActivityIndicator color={colors.theme} />
+                        ) : (
+                          <Text text="Load earlier messages" style={$olderText} />
+                        )}
+                      </Pressable>
+                    ) : undefined
+                  }
+                  ListEmptyComponent={
+                    <View style={$hello}>
+                      <ChatAvatar name={name} photo={photo} size={84} />
+                      <Text text={name} style={$helloName} numberOfLines={1} />
+                      <Text text={`Say hello to ${name}.`} style={$helloText} />
                     </View>
-                  )}
-                  <View style={[$row, startsGroup && $rowFirst, item.from_me && $rowMine]}>
-                    {!item.from_me && (
-                      <View style={$avatarSlot}>
-                        {endsGroup && <ChatAvatar name={name} photo={photo} size={28} />}
+                  }
+                  ListFooterComponent={
+                    isTyping ? (
+                      <View style={[$row, $rowFirst]} accessibilityLabel={`${name} is typing`}>
+                        <View style={$avatarSlot}>
+                          <ChatAvatar name={name} photo={photo} size={28} />
+                        </View>
+                        <View style={[$bubble, $bubbleTheirs, $typingBubble]}>
+                          <TypingDots />
+                        </View>
                       </View>
-                    )}
-                    <View
-                      style={[
-                        $bubble,
-                        item.from_me ? $bubbleMine : $bubbleTheirs,
-                        !startsGroup && (item.from_me ? { borderTopRightRadius: 6 } : { borderTopLeftRadius: 6 }),
-                        item.from_me ? { borderBottomRightRadius: 6 } : { borderBottomLeftRadius: 6 },
-                      ]}
-                    >
-                      <Text text={item.text} style={item.from_me ? $textMine : $textTheirs} />
-                    </View>
-                  </View>
-                  {endsGroup && (
-                    <Text
-                      text={moment(item.created_at).format("h:mm A")}
-                      style={[$time, item.from_me ? $timeMine : $timeTheirs]}
+                    ) : undefined
+                  }
+                  renderItem={({ item, index }) => (
+                    <MessageRow
+                      item={item}
+                      before={messages[index - 1]}
+                      after={messages[index + 1]}
+                      name={name}
+                      photo={photo}
+                      // "Seen" only under the very last message, and only when it is yours, as on Instagram
+                      seenAt={
+                        index === messages.length - 1 && item.from_me && !!seen && seen.message_id >= item.id ? seen.at : null
+                      }
+                      slide={slide}
+                      onHold={setHeld}
                     />
                   )}
-                  {isSeen && (
-                    <Text text={seenText(seen.at)} style={[$time, $timeMine, $seen]} accessibilityLiveRegion="polite" />
-                  )}
-                </View>
-              )
-            }}
-          />
+                />
+              </View>
+            </GestureDetector>
+          </GestureHandlerRootView>
 
           <View style={$footer}>
             {!!sendError && <Text text={sendError} style={$error} />}
+
+            {!!editing && summary.can_send && (
+              <View style={$editBar}>
+                <FontAwesome name="pencil" size={12} color={colors.theme} />
+                <Text text="Editing message" style={$editBarText} />
+                <Pressable onPress={cancelEdit} hitSlop={10} accessibilityRole="button" accessibilityLabel="Cancel editing">
+                  <FontAwesome name="times" size={16} color={colors.design.msgMuted} />
+                </Pressable>
+              </View>
+            )}
 
             {summary.can_send ? (
               <View style={$typeBox}>
@@ -342,13 +448,13 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
                   disabled={!canSend}
                   hitSlop={10}
                   accessibilityRole="button"
-                  accessibilityLabel="Send"
+                  accessibilityLabel={editing ? "Save edit" : "Send"}
                   style={({ pressed }) => [$sendButton, !canSend && $sendButtonOff, pressed && { opacity: 0.85 }]}
                 >
                   {isSending ? (
                     <ActivityIndicator size="small" color={colors.white} />
                   ) : (
-                    <FontAwesome name="send" size={15} color={colors.white} />
+                    <FontAwesome name={editing ? "check" : "send"} size={15} color={colors.white} />
                   )}
                 </Pressable>
               </View>
@@ -374,7 +480,86 @@ export const ChatScreen: FC<ChatScreenProps & { inPane?: boolean }> = function C
           </View>
         </>
       )}
+
+      <MessageOptionsSheet
+        message={held}
+        onClose={() => setHeld(null)}
+        onEdit={startEdit}
+        onUnsend={unsend}
+      />
     </Screen>
+  )
+}
+
+/**
+ * One message. Its time sits just past the right edge and comes into view while the list is dragged left.
+ * Holding one of your own messages in its first 5 minutes opens Edit / Unsend.
+ */
+function MessageRow({
+  item,
+  before,
+  after,
+  name,
+  photo,
+  seenAt,
+  slide,
+  onHold,
+}: {
+  item: ApiChatMessage
+  before?: ApiChatMessage
+  after?: ApiChatMessage
+  name: string
+  photo?: string | null
+  seenAt: string | null
+  slide: SharedValue<number>
+  onHold: (message: ApiChatMessage) => void
+}) {
+  const startsGroup = !isSameGroup(before, item)
+  const endsGroup = !isSameGroup(item, after)
+  const slideStyle = useAnimatedStyle(() => ({ transform: [{ translateX: slide.value }] }))
+  const holdable = canChange(item)
+
+  return (
+    <View>
+      {(!before || !isSameDay(before, item)) && (
+        <View style={$dayPill}>
+          <Text text={dayOf(item.created_at)} style={$dayText} />
+        </View>
+      )}
+      <Animated.View style={slideStyle}>
+        {!!item.edited && (
+          <Text
+            text="Edited"
+            style={[$edited, item.from_me ? $editedMine : $editedTheirs, startsGroup && $editedFirst]}
+          />
+        )}
+        <View style={[$row, startsGroup && !item.edited && $rowFirst, item.from_me && $rowMine]}>
+          {!item.from_me && (
+            <View style={$avatarSlot}>
+              {endsGroup && <ChatAvatar name={name} photo={photo} size={28} />}
+            </View>
+          )}
+          <Pressable
+            onLongPress={holdable ? () => onHold(item) : undefined}
+            delayLongPress={350}
+            disabled={!holdable}
+            accessibilityHint={holdable ? "Hold to edit or unsend" : undefined}
+            style={[
+              $bubble,
+              item.from_me ? $bubbleMine : $bubbleTheirs,
+              !startsGroup && (item.from_me ? { borderTopRightRadius: 6 } : { borderTopLeftRadius: 6 }),
+              item.from_me ? { borderBottomRightRadius: 6 } : { borderBottomLeftRadius: 6 },
+            ]}
+          >
+            <Text text={item.text} style={item.from_me ? $textMine : $textTheirs} />
+          </Pressable>
+          <View style={$slideTime} pointerEvents="none">
+            <Text text={moment(item.created_at).format("h:mm A")} style={$slideTimeText} numberOfLines={1} />
+          </View>
+        </View>
+      </Animated.View>
+      {!!seenAt && <Text text={seenText(seenAt)} style={[$time, $timeMine, $seen]} accessibilityLiveRegion="polite" />}
+    </View>
   )
 }
 
@@ -409,6 +594,21 @@ const $headerTyping: TextStyle = {
   fontSize: 12,
   lineHeight: 15,
   color: "rgba(255, 255, 255, 0.85)",
+}
+
+const $headerOnline: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+}
+
+const $headerOnlineDot: ViewStyle = {
+  width: 8,
+  height: 8,
+  borderRadius: 4,
+  marginRight: 5,
+  backgroundColor: colors.design.online,
+  borderWidth: 1,
+  borderColor: colors.white,
 }
 
 const $loading: ViewStyle = {
@@ -545,18 +745,68 @@ const $time: TextStyle = {
   color: colors.design.msgMuted,
 }
 
-const $timeTheirs: TextStyle = {
-  marginLeft: 40,
-}
-
 const $timeMine: TextStyle = {
   textAlign: "right",
   marginRight: 4,
 }
 
 const $seen: TextStyle = {
-  marginTop: 2,
+  marginTop: 3,
   fontFamily: typography.primary.medium,
+}
+
+/** Just past the right edge, so it only shows while the messages are dragged left */
+const $slideTime: ViewStyle = {
+  position: "absolute",
+  left: "100%",
+  top: 0,
+  bottom: 0,
+  width: TIME_SLIDE - 14,
+  marginLeft: 16,
+  justifyContent: "center",
+}
+
+const $slideTimeText: TextStyle = {
+  fontSize: 11,
+  lineHeight: 14,
+  color: colors.design.msgMuted,
+}
+
+const $edited: TextStyle = {
+  fontSize: 11,
+  lineHeight: 14,
+  marginTop: 4,
+  marginBottom: 2,
+  color: colors.design.msgMuted,
+}
+
+const $editedFirst: TextStyle = {
+  marginTop: 12,
+}
+
+const $editedMine: TextStyle = {
+  textAlign: "right",
+  marginRight: 6,
+}
+
+const $editedTheirs: TextStyle = {
+  marginLeft: 42,
+}
+
+const $editBar: ViewStyle = {
+  flexDirection: "row",
+  alignItems: "center",
+  gap: 8,
+  paddingHorizontal: 10,
+  paddingBottom: 8,
+}
+
+const $editBarText: TextStyle = {
+  flex: 1,
+  fontFamily: typography.primary.medium,
+  fontSize: 13,
+  lineHeight: 18,
+  color: colors.theme,
 }
 
 const $footer: ViewStyle = {

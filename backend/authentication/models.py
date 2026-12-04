@@ -69,6 +69,9 @@ class User(AbstractUser):
     is_private = models.BooleanField(default=False)
     # Set when the owner deleted the account from the app; its personal details are gone (see account_deletion.py)
     deleted_at = models.DateTimeField(null=True, blank=True)
+    # Online status in chats: the app says when it is open (every 30 s) and when it closes (chat/presence.py)
+    app_open = models.BooleanField(default=False)
+    last_seen_at = models.DateTimeField(null=True, blank=True)
 
     USERNAME_FIELD = "email"
     REQUIRED_FIELDS = ["first_name", "last_name"]

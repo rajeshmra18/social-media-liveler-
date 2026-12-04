@@ -9,8 +9,11 @@ DELETE /api/chat/<id>/            - deletes it for you; the other person keeps t
 POST   /api/chat/<id>/block/      - blocks the other person; DELETE unblocks them
 GET  /api/chat/<id>/messages/     - the latest messages; ?before=<id> for older ones, ?after=<id> for newer ones
 POST /api/chat/<id>/messages/     - sends a message (JSON: text)
+PATCH  /api/chat/<id>/messages/<message id>/ - edits your message, within 5 minutes of sending (JSON: text)
+DELETE /api/chat/<id>/messages/<message id>/ - unsends your message for both of you, within 5 minutes
 POST /api/chat/<id>/read/         - marks what the other person sent as read
 POST /api/chat/<id>/typing/       - says you are typing (JSON: typing, false once you stop)
+POST /api/chat/presence/          - says the app is open (JSON: online, false when it closes or signs out)
 """
 from django.core.paginator import Paginator
 from django.db import transaction
@@ -27,15 +30,18 @@ from notifications.push import push_message
 from posts.serializers import PostAuthorSerializer
 
 from .models import (
+    CHANGE_MINUTES,
     MAX_MESSAGE_LENGTH,
     Block,
     ChatPreference,
     Conversation,
     Message,
     block_account,
+    blocked_either_way,
     has_blocked,
     why_cannot_message,
 )
+from .presence import presence, set_presence
 
 CONVERSATIONS_PER_PAGE = 30
 MESSAGES_PER_PAGE = 30
@@ -48,6 +54,7 @@ def _message(message, me):
         "created_at": message.created_at,
         "from_me": message.sender_id == me.pk,
         "read": message.read_at is not None,
+        "edited": message.edited_at is not None,
     }
 
 
@@ -65,6 +72,7 @@ def _seen(conversation, me):
 def _conversation(conversation, me):
     other = conversation.other_than(me)
     reason = why_cannot_message(me, other)
+    status_now = presence(other, hidden=blocked_either_way(me, other))
     return {
         "id": conversation.id,
         "other": PostAuthorSerializer(other).data,
@@ -73,6 +81,11 @@ def _conversation(conversation, me):
         "blocked_by_me": has_blocked(me, other),
         "other_typing": conversation.is_typing(other),
         "seen": _seen(conversation, me),
+        # The green "Online" under their name, or when they were last in the app
+        "other_online": status_now["online"],
+        "other_last_seen": status_now["last_seen"],
+        # Changes when a message is edited or unsent: the app then loads the latest messages again
+        "changed_at": conversation.changed_at,
     }
 
 
@@ -95,6 +108,9 @@ class ConversationsView(APIView):
         # You cannot block yourself, so a block by you on either person in the chat is on the other one
         my_block = Block.objects.filter(blocker=me).filter(
             Q(blocked=OuterRef("user_low")) | Q(blocked=OuterRef("user_high"))
+        )
+        their_block = Block.objects.filter(blocked=me).filter(
+            Q(blocker=OuterRef("user_low")) | Q(blocker=OuterRef("user_high"))
         )
         conversations = (
             Conversation.of(me)
@@ -119,6 +135,7 @@ class ConversationsView(APIView):
                 pinned_at=Subquery(mine.values("pinned_at")[:1]),
                 muted=Coalesce(Subquery(mine.values("muted")[:1]), Value(False)),
                 blocked_by_me=Exists(my_block),
+                blocked_me=Exists(their_block),
             )
             .order_by(F("pinned_at").desc(nulls_last=True), "-last_message_at", "-id")
         )
@@ -138,6 +155,11 @@ class ConversationsView(APIView):
                         "pinned": conversation.pinned_at is not None,
                         "muted": conversation.muted,
                         "blocked_by_me": conversation.blocked_by_me,
+                        # The green dot on their photo
+                        "online": presence(
+                            conversation.other_than(me),
+                            hidden=conversation.blocked_by_me or conversation.blocked_me,
+                        )["online"],
                     }
                     for conversation in page
                 ],
@@ -215,14 +237,9 @@ class MessagesView(APIView):
 
     def post(self, request, pk):
         conversation = _my_conversation(request, pk)
-        text = str(request.data.get("text", "")).strip()
-        if not text:
-            return Response({"text": ["Write a message first."]}, status=status.HTTP_400_BAD_REQUEST)
-        if len(text) > MAX_MESSAGE_LENGTH:
-            return Response(
-                {"text": [f"A message can be up to {MAX_MESSAGE_LENGTH} characters."]},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        text, problem = _clean_text(request)
+        if problem:
+            return problem
 
         other = conversation.other_than(request.user)
         reason = why_cannot_message(request.user, other)
@@ -236,6 +253,67 @@ class MessagesView(APIView):
             conversation.set_typing(request.user, False)
             push_message(message, other)
         return Response(_message(message, request.user), status=status.HTTP_201_CREATED)
+
+
+def _clean_text(request):
+    """The message text, or the answer to give when it is empty or too long."""
+    text = str(request.data.get("text", "")).strip()
+    if not text:
+        return text, Response({"text": ["Write a message first."]}, status=status.HTTP_400_BAD_REQUEST)
+    if len(text) > MAX_MESSAGE_LENGTH:
+        return text, Response(
+            {"text": [f"A message can be up to {MAX_MESSAGE_LENGTH} characters."]},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
+    return text, None
+
+
+class MessageView(APIView):
+    """Edits or unsends one of your own messages, as on Instagram, but only within CHANGE_MINUTES of sending it."""
+
+    def _mine(self, request, pk, message_id):
+        conversation = _my_conversation(request, pk)
+        message = get_object_or_404(_visible_messages(conversation, request.user), pk=message_id)
+        if not message.can_change(request.user):
+            detail = (
+                f"You can only change a message in the first {CHANGE_MINUTES} minutes after sending it."
+                if message.sender_id == request.user.pk
+                else "You can only change your own messages."
+            )
+            return conversation, None, Response({"detail": detail}, status=status.HTTP_403_FORBIDDEN)
+        return conversation, message, None
+
+    def patch(self, request, pk, message_id):
+        conversation, message, refused = self._mine(request, pk, message_id)
+        if refused:
+            return refused
+        text, problem = _clean_text(request)
+        if problem:
+            return problem
+        reason = why_cannot_message(request.user, conversation.other_than(request.user))
+        if reason:
+            return Response({"detail": reason}, status=status.HTTP_403_FORBIDDEN)
+        if text != message.text:
+            now = timezone.now()
+            with transaction.atomic():
+                message.text = text
+                message.edited_at = now
+                message.save(update_fields=["text", "edited_at"])
+                Conversation.objects.filter(pk=conversation.pk).update(changed_at=now)
+        return Response(_message(message, request.user))
+
+    def delete(self, request, pk, message_id):
+        conversation, message, refused = self._mine(request, pk, message_id)
+        if refused:
+            return refused
+        with transaction.atomic():
+            message.delete()
+            # The chat list sorts by the newest message that is left; with none left the chat leaves the list
+            newest = conversation.messages.order_by("-id").first()
+            Conversation.objects.filter(pk=conversation.pk).update(
+                last_message_at=newest.created_at if newest else None, changed_at=timezone.now()
+            )
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class ConversationView(APIView):
@@ -300,4 +378,10 @@ class TypingView(APIView):
             if reason:
                 return Response({"detail": reason}, status=status.HTTP_403_FORBIDDEN)
         conversation.set_typing(request.user, typing)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class PresenceView(APIView):
+    def post(self, request):
+        set_presence(request.user, request.data.get("online", True) is not False)
         return Response(status=status.HTTP_204_NO_CONTENT)

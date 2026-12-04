@@ -218,6 +218,8 @@ export interface ApiConversation {
   pinned: boolean
   muted: boolean
   blocked_by_me: boolean
+  /** They have the app open now: the green dot on their photo */
+  online?: boolean
 }
 
 export interface ApiChatMessage {
@@ -226,6 +228,8 @@ export interface ApiChatMessage {
   created_at: string
   from_me: boolean
   read: boolean
+  /** The sender changed the text after sending it */
+  edited?: boolean
 }
 
 export interface ApiChatSummary {
@@ -238,6 +242,12 @@ export interface ApiChatSummary {
   other_typing: boolean
   /** Your newest message the other person has read, and when */
   seen?: { message_id: number; at: string } | null
+  /** They have the app open now */
+  other_online?: boolean
+  /** When they last had the app open; null when never, or hidden by a block */
+  other_last_seen?: string | null
+  /** Changes when a message here is edited or unsent, so the open chat loads its messages again */
+  changed_at?: string | null
 }
 
 export type AdStatus = "pending" | "approved" | "live" | "rejected" | "completed"
@@ -841,6 +851,14 @@ export const chatApi = {
 
   send: (id: number, text: string) => request<ApiChatMessage>(() => client.post(`${Slug.Chat}${id}/messages/`, { text })),
 
+  /** Changes the text of your message; only in the first 5 minutes after sending it. */
+  editMessage: (id: number, messageId: number, text: string) =>
+    request<ApiChatMessage>(() => client.patch(`${Slug.Chat}${id}/messages/${messageId}/`, { text })),
+
+  /** Takes your message back for both of you; only in the first 5 minutes after sending it. */
+  unsend: (id: number, messageId: number) =>
+    request<void>(() => client.delete(`${Slug.Chat}${id}/messages/${messageId}/`)),
+
   /** How many people wrote something you have not read yet (muted chats left out), for the Chat tab. */
   unreadPeople: () => request<{ people: number }>(() => client.get(`${Slug.Chat}unread/`)),
 
@@ -861,6 +879,9 @@ export const chatApi = {
 
   /** Tells the other person you are typing, or that you stopped. */
   typing: (id: number, typing: boolean) => request<void>(() => client.post(`${Slug.Chat}${id}/typing/`, { typing })),
+
+  /** Says the app is open (online), or that it closed, for the online status others see in chats. */
+  presence: (online: boolean) => request<void>(() => client.post(`${Slug.Chat}presence/`, { online })),
 }
 
 /** The shape to show an ad in: as it was edited, within sensible limits. 4:5 when its size is unknown. */

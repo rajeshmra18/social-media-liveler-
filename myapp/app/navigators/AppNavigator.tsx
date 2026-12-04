@@ -60,6 +60,7 @@ import { getVersionDetails } from "../utils";
 import { Text, WebSideMenu } from "../components";
 import { WebAuthCard, WebColumn, isWeb, useWebLayout } from "../utils/webLayout";
 import { useUnreadChats } from "../utils/unreadChats";
+import { usePresence } from "../utils/presence";
 import { colors, typography } from "../theme";
 import { designProfile } from "../../assets/design";
 
@@ -496,6 +497,9 @@ const AppStack = observer(function AppStack() {
 
   const isAppJustOpened = useRef(true);
   const userId = user.id;
+
+  // Others see you online in their chats while the app is open
+  usePresence(isAuthenticated);
 
   // Pushes for this account come to this phone while it is signed in here (sign-outs are in the Auth store)
   useEffect(() => {
