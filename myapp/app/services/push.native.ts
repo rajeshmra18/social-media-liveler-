@@ -3,7 +3,8 @@
  *
  * The app signs in to OneSignal with the account id, and the server sends each push to that id, so a push reaches
  * every phone the account is signed in on and stops once it signs out here. Nothing happens without
- * EXPO_PUBLIC_ONESIGNAL_APP_ID (set in eas.json), or in Expo Go, which cannot receive these pushes.
+ * EXPO_PUBLIC_ONESIGNAL_APP_ID (myapp/.env on a PC; for the APK an EAS environment variable on expo.dev,
+ * "preview" environment), or in Expo Go, which cannot receive these pushes.
  */
 import Constants, { ExecutionEnvironment } from "expo-constants"
 import type { PushData, PushHandlers } from "./push"
