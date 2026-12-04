@@ -24,6 +24,7 @@ import { setupReactotron } from "./services/reactotron"
 import Config from "./config"
 import { isWeb } from "./utils/webLayout"
 import { AnimatedSplash } from "./components/AnimatedSplash"
+import { startPush } from "./services/push"
 
 // Set up Reactotron, which is a free desktop app for inspecting and debugging
 // React Native apps. Learn more here: https://github.com/infinitered/reactotron
@@ -39,6 +40,9 @@ setupReactotron({
   // log out any snapshots as they happen (this is useful for debugging but slow)
   logSnapshots: false,
 })
+
+// Push notifications start as early as possible, so a tapped push that opened the app is not missed
+startPush()
 
 export const NAVIGATION_PERSISTENCE_KEY = "NAVIGATION_STATE"
 

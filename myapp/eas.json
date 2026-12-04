@@ -17,7 +17,8 @@
       },
       "env": {
         "EXPO_PUBLIC_API_URL": "https://8-234-112-90.sslip.io"
-      }
+      },
+      "environment": "preview"
     }
   }
 }

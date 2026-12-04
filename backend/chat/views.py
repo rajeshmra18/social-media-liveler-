@@ -23,6 +23,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from authentication.models import User
+from notifications.push import push_message
 from posts.serializers import PostAuthorSerializer
 
 from .models import (
@@ -223,7 +224,8 @@ class MessagesView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        reason = why_cannot_message(request.user, conversation.other_than(request.user))
+        other = conversation.other_than(request.user)
+        reason = why_cannot_message(request.user, other)
         if reason:
             return Response({"detail": reason}, status=status.HTTP_403_FORBIDDEN)
 
@@ -232,6 +234,7 @@ class MessagesView(APIView):
             conversation.last_message_at = message.created_at
             conversation.save(update_fields=["last_message_at"])
             conversation.set_typing(request.user, False)
+            push_message(message, other)
         return Response(_message(message, request.user), status=status.HTTP_201_CREATED)
 
 

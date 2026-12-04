@@ -303,3 +303,11 @@ FFPROBE_BINARY = os.environ.get('FFPROBE_BINARY') or shutil.which('ffprobe')
 # Expired stories are hidden at once; run "python manage.py delete_expired_stories" regularly (for example
 # every hour from cron) to remove their files.
 STORY_LIFETIME_HOURS = int(os.environ.get('STORY_LIFETIME_HOURS', 24))
+
+
+# Push notifications through OneSignal (see notifications/push.py). Nothing is sent while these are empty.
+# The App ID is in OneSignal > Settings > Keys & IDs; the REST API key is a secret, kept only in .env.
+ONESIGNAL_APP_ID = os.environ.get('ONESIGNAL_APP_ID', '')
+ONESIGNAL_REST_API_KEY = os.environ.get('ONESIGNAL_REST_API_KEY', '')
+# False sends "Sent you a message." instead of the message itself, so chat text never passes through OneSignal
+PUSH_MESSAGE_TEXT = env_bool('PUSH_MESSAGE_TEXT', True)
