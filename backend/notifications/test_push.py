@@ -41,7 +41,7 @@ class ActivityPushTests(PushTestCase):
 
         self.assertEqual(push["app_id"], "app-id")
         self.assertEqual(push["target_channel"], "push")
-        self.assertEqual(push["include_aliases"], {"external_id": [str(self.asha.pk)]})
+        self.assertEqual(push["include_aliases"], {"external_id": [f"liveler-{self.asha.pk}"]})
         self.assertEqual(push["contents"], {"en": "Ben Nair liked your post."})
         self.assertEqual(push["data"], {"kind": "like", "user_id": self.ben.pk, "post_id": self.post.pk})
 
@@ -87,7 +87,7 @@ class MessagePushTests(PushTestCase):
             conversation = self.message(self.ben, self.asha, "See you at 6")
 
         [push] = self.sent(send)
-        self.assertEqual(push["include_aliases"], {"external_id": [str(self.asha.pk)]})
+        self.assertEqual(push["include_aliases"], {"external_id": [f"liveler-{self.asha.pk}"]})
         self.assertEqual(push["headings"], {"en": "Ben Nair"})
         self.assertEqual(push["contents"], {"en": "See you at 6"})
         self.assertEqual(
