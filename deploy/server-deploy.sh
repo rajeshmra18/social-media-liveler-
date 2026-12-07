@@ -1,6 +1,10 @@
 #!/usr/bin/env bash
 # Puts the newest "main" on this server and restarts the site. GitHub Actions runs it over SSH after
 # the checks pass; it can also be run by hand on the server:  bash ~/liveler/deploy/server-deploy.sh
+#
+# GitHub Actions also sends the web app (the same app as on phones, built for browsers) as a packed folder.
+# It goes live in /var/www/liveler/current, which nginx serves at the main address. Run by hand, the web
+# app is left as it is.
 set -euo pipefail
 
 # Everything is inside a function so the whole file is read before "git" replaces it with a newer copy
@@ -8,12 +12,33 @@ main() {
   local backend="$HOME/liveler/backend"
   local backups="$HOME/liveler-backups"
 
-  # GitHub Actions sends "deploy <commit>": the commit it just checked. Run by hand there is none.
-  local expected=""
-  read -r _ expected _ <<< "${SSH_ORIGINAL_COMMAND:-}" || true
+  local web_root="/var/www/liveler"
+
+  # GitHub Actions sends "deploy <commit> web": the commit it just checked, and that the web app follows on
+  # the connection. Run by hand there is neither.
+  local expected="" with_web=""
+  read -r _ expected with_web _ <<< "${SSH_ORIGINAL_COMMAND:-}" || true
   if [ -n "$expected" ] && ! [[ "$expected" =~ ^[0-9a-f]{40}$ ]]; then
     echo "Not a commit: $expected"
     exit 1
+  fi
+
+  # The web app is read first, whole, so the sender is never left waiting while the backend updates
+  local web_pack=""
+  if [ "$with_web" = "web" ]; then
+    if ! [ -d "$web_root" ] || ! [ -w "$web_root" ]; then
+      echo "The web app needs its folder first. Run once on the server:"
+      echo "  sudo mkdir -p $web_root && sudo chown $(id -un): $web_root"
+      exit 1
+    fi
+    web_pack=$(mktemp)
+    # Filled in now: the function's own names are gone by the time the script ends
+    trap "rm -f '$web_pack'" EXIT
+    cat > "$web_pack"
+    if ! tar -tzf "$web_pack" ./index.html > /dev/null 2>&1; then
+      echo "The web app that arrived is not complete (no index.html), so nothing was changed."
+      exit 1
+    fi
   fi
 
   cd "$HOME/liveler"
@@ -57,6 +82,21 @@ PY
     sudo -n journalctl -u liveler -n 30 --no-pager
     exit 1
   fi
+
+  if [ -n "$web_pack" ]; then
+    # Each version gets its own folder; "current" then points to the new one in a single step, so visitors
+    # never see half a web app. The newest 3 are kept.
+    local release
+    release="$web_root/releases/$(date -u +%Y%m%d-%H%M%S)-${expected:0:7}"
+    mkdir -p "$release"
+    tar -xzf "$web_pack" -C "$release"
+    ln -sfn "$release" "$web_root/current.new"
+    mv -T "$web_root/current.new" "$web_root/current"
+    # Folder names start with the time, so name order is age order (tar resets the folders' own dates)
+    printf '%s\n' "$web_root"/releases/*/ | sort -r | tail -n +4 | xargs -r -d '\n' rm -rf --
+    echo "Web app live: $release"
+  fi
+
   echo "Deployed $(git -C "$HOME/liveler" log -1 --format='%h %s')"
 }
 
