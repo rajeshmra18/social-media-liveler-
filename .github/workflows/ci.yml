@@ -1,5 +1,5 @@
-# Checks every change, and puts the backend on the server once a change to "main" passes the checks.
-# Pull requests into main are only checked; nothing is deployed from them.
+# Checks every change, and puts the backend and the web app on the server once a change to "main" passes
+# the checks. Pull requests into main are only checked; nothing is deployed from them.
 name: CI and deploy
 
 on:
@@ -68,24 +68,39 @@ jobs:
         run: npx expo export --platform android --output-dir /tmp/app-export
 
   deploy:
-    name: Deploy backend
+    name: Deploy backend and web app
     # Waits only for the backend tests: the app checks run alongside and do not change the server
     needs: [backend]
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     # One deploy at a time; a running one is never cut off halfway
     concurrency:
       group: deploy-server
       cancel-in-progress: false
     env:
-      # Change these two when the server changes
+      # Change these two when the server changes. SSH stays on the IP: the DEPLOY_KNOWN_HOSTS secret is for it
       SERVER: kk8004419@8.234.112.90
-      SITE: https://8-234-112-90.sslip.io
+      SITE: https://test.theepicstack.com
       # Set in GitHub: Settings > Secrets and variables > Actions
       SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
       KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: myapp/package-lock.json
+      - name: Build the web app
+        working-directory: myapp
+        env:
+          # The web app is served from the same address as the API
+          EXPO_PUBLIC_API_URL: ${{ env.SITE }}
+        run: |
+          npm ci --no-audit --no-fund
+          npx expo export --platform web --output-dir web-dist
+          test -f web-dist/index.html
       - name: Deploy over SSH
         run: |
           # Red, not a quiet skip: a green run must mean the server really has this commit
@@ -111,10 +126,16 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           # The server only lets this key run deploy/server-deploy.sh. It gets the commit checked here and
           # fails if it cannot put that commit live, so a server stuck on old code no longer shows green.
-          ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "deploy $GITHUB_SHA"
+          # The web app goes along as a packed folder on the same connection.
+          tar -C myapp/web-dist -czf - . |
+            ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "deploy $GITHUB_SHA web"
       - name: Check the site answers
         run: |
           # "401 sign in first" means nginx, gunicorn and Django are all running
           code=$(curl -s -o /dev/null -w '%{http_code}' --retry 5 --retry-delay 3 --retry-all-errors --max-time 20 "$SITE/api/auth/me/")
           echo "Answer: $code"
           test "$code" = "401"
+          # And the web app opens at the main address
+          page=$(curl -sf --retry 3 --retry-all-errors --max-time 20 "$SITE/")
+          grep -q '<div id="root">' <<< "$page"
+          echo "Web app: OK"
