@@ -126,7 +126,8 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" | tr -d '\r' > ~/.ssh/known_hosts
           # The server only lets this key run deploy/server-deploy.sh. It gets the commit checked here and
           # fails if it cannot put that commit live, so a server stuck on old code no longer shows green.
-          # The web app goes along as a packed folder on the same connection.
+          # The web app goes along as a packed folder on the same connection; red too if it did not arrive whole.
+          set -o pipefail
           tar -C myapp/web-dist -czf - . |
             ssh -i ~/.ssh/deploy -o IdentitiesOnly=yes -o BatchMode=yes -o ConnectTimeout=20 "$SERVER" "deploy $GITHUB_SHA web"
       - name: Check the site answers
